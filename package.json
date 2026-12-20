@@ -1,0 +1,14 @@
+{
+  "name": "gradeplan",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Private, offline-capable GWA and academic grade planner for Filipino college students.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test tests/gradeplan.test.mjs tests/pages.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "type": "module"
+}

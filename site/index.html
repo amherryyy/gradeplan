@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f7">
+  <meta name="description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
+  <link rel="canonical" href="https://amherryyy.github.io/gradeplan/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GradePlan ? My grade plan">
+  <meta property="og:description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
+  <meta property="og:url" content="https://amherryyy.github.io/gradeplan/">
+  <title>GradePlan — My grade plan</title>
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to planner</a>
+  <header class="topbar">
+    <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true">G</span><span>GradePlan</span></a>
+    <div class="top-actions">
+      <label class="file-button" for="import-file"><img class="action-icon" src="./icons/upload.svg" alt="" aria-hidden="true">Import records</label>
+      <input id="import-file" class="visually-hidden" type="file" accept=".json,.csv,application/json,text/csv">
+      <button id="export-json" class="button button-dark" type="button"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export backup</button>
+      <button id="export-csv" class="button button-light" type="button"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export CSV</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="intro" aria-labelledby="page-title">
+      <div class="intro-copy">
+        <p class="context-line">School Year 2026–27</p>
+        <h1 id="page-title">My grade plan</h1>
+      </div>
+      <div class="intro-actions">
+        <p class="intro-text">Track completed subjects and see what future grades could mean for your GWA.</p>
+        <nav class="quick-links" aria-label="Planner shortcuts"><a href="#subjects">Subjects</a><a href="#settings">Settings</a></nav>
+        <a class="button button-accent add-subject-shortcut" href="#add-subject"><img class="action-icon" src="./icons/add-circle.svg" alt="" aria-hidden="true">Add Subject</a>
+      </div>
+    </section>
+
+    <section class="summary-grid" aria-label="Grade summary">
+      <article class="summary summary-primary">
+        <h2 class="summary-label">Current GWA</h2>
+        <p id="gwa-current" class="summary-number" aria-live="polite">—</p>
+        <p id="gwa-current-meta" class="summary-meta">No included completed units</p>
+      </article>
+      <article class="summary">
+        <h2 class="summary-label">Projected GWA</h2>
+        <p id="gwa-projected" class="summary-number" aria-live="polite">—</p>
+        <p id="gwa-projected-meta" class="summary-meta">Includes completed and estimated grades</p>
+      </article>
+    </section>
+
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+    <div id="sample-banner" class="sample-banner" role="note">
+      <div><strong>Example records</strong><span>Fictional subjects for demonstration. Replace these before relying on a result.</span></div>
+      <button id="start-blank" class="text-button" type="button">Start with a blank plan</button>
+    </div>
+
+    <div class="workspace">
+      <section class="record-section" id="subjects" aria-labelledby="record-title">
+        <div class="section-heading">
+          <h2 id="record-title">Subjects</h2>
+          <div class="filters">
+            <label class="filter-label">School Year<select id="year-filter"><option value="">All school years</option></select></label>
+            <label class="filter-label">Semester<select id="term-filter"><option value="">All semesters</option></select></label>
+            <label class="filter-label">Year Level<select id="level-filter"><option value="">All year levels</option></select></label>
+          </div>
+        </div>
+        <div id="course-rows"></div>
+        <p id="repeat-note" class="table-note"></p>
+
+        <details class="add-panel" id="add-subject">
+          <summary><span class="plus" aria-hidden="true">+</span> Add Subject</summary>
+          <form id="course-form" class="course-form">
+            <label>Course code<input name="code" required maxlength="32" placeholder="e.g. ENG 201"></label>
+            <label class="subject-name-field">Subject<input name="name" required maxlength="100" placeholder="Course title"></label>
+            <label>Units<input name="units" type="number" required min="0.25" max="30" step="0.25" value="3"></label>
+            <label>School Year<input name="year" required maxlength="20" value="2026–27"></label>
+            <label>Year Level<input name="level" required maxlength="20" value="1" inputmode="numeric"></label>
+            <label>Semester<input name="term" required maxlength="40" value="1st semester"></label>
+            <label>Status<select id="course-status" name="status">
+              <option value="completed">Completed</option>
+              <option value="projected">Projected</option>
+              <option value="incomplete">Incomplete (non-counting)</option>
+              <option value="INC">INC</option><option value="IP">IP</option><option value="P">P</option>
+              <option value="F">F</option><option value="W">W</option><option value="DRP">DRP</option>
+            </select></label>
+            <label><span id="course-grade-label">Final Grade</span><input id="course-grade" name="grade" type="number" required step="0.25" value="1.5"></label>
+            <label class="form-wide">Repeat group <span class="optional">Optional; same label links attempts</span><input name="repeatGroup" maxlength="60" placeholder="e.g. CS 201"></label>
+            <button class="button button-accent" type="submit">Add Subject <span aria-hidden="true">↗</span></button>
+          </form>
+        </details>
+      </section>
+
+      <aside class="side-rail" aria-label="GWA planning tools">
+        <section class="tool-panel target-panel" aria-labelledby="target-title">
+          <h2 id="target-title">Target GWA</h2>
+          <p class="tool-copy">Calculate the average grade needed across your remaining units.</p>
+          <form id="target-form" class="stack-form">
+            <label>Target GWA<input id="target-value" type="number" step="0.01" required placeholder="e.g. 1.75"></label>
+            <label>Remaining units<input id="remaining-units" type="number" min="0.25" step="0.25" required placeholder="e.g. 24"></label>
+            <button class="button button-dark" type="submit">Calculate required average</button>
+          </form>
+          <p id="target-result" class="result-box" aria-live="polite">Enter a target and remaining units.</p>
+          <p class="policy-note">Each school sets its own honors and academic standing rules.</p>
+        </section>
+
+        <section class="tool-panel scenario-panel" aria-labelledby="scenario-title">
+          <h2 id="scenario-title">What-if estimate</h2>
+          <label>Projected subject<select id="scenario-course"><option value="">Choose a projected subject</option></select></label>
+          <label class="scenario-grade-label">Possible grade<input id="scenario-grade" type="number" min="1" max="5" step="0.25" placeholder="Enter a grade" disabled></label>
+          <p id="scenario-result" class="result-box" aria-live="polite">Add a projected subject to preview a change.</p>
+        </section>
+
+        <section class="tool-panel chart-panel" aria-labelledby="chart-title">
+          <h2 id="chart-title">Completed GWA by semester</h2>
+          <div id="performance-chart" class="performance-chart"></div>
+        </section>
+      </aside>
+    </div>
+
+    <details class="settings-panel" id="settings">
+      <summary>Calculation & storage settings</summary>
+      <div class="settings-content">
+        <div class="settings-intro"><h2>Match your school’s grading rules</h2><p>Set the grade scale and repeat rule your school uses. INC, IP, P, F, W and DRP do not affect GWA until you enter a numeric Final Grade. Check your student handbook for how your school treats these marks.</p></div>
+        <form id="settings-form" class="settings-grid">
+          <label>Scale name<input id="scale-label" maxlength="80" value="1.00–5.00 · lower is better"></label>
+          <label>Lowest grade<input id="scale-min" type="number" step="0.01" required></label>
+          <label>Highest grade<input id="scale-max" type="number" step="0.01" required></label>
+          <label>Grade increment<input id="scale-step" type="number" min="0.01" step="0.01" required></label>
+          <label>Better grade is<select id="scale-direction"><option value="lower">Lower</option><option value="higher">Higher</option></select></label>
+          <label>Repeat policy<select id="repeat-policy"><option value="latest">Latest dated attempt</option><option value="best">Best grade</option><option value="all">Count all attempts</option></select></label>
+          <label>Displayed decimal places<select id="rounding-precision"><option value="2">2 places</option><option value="3">3 places</option><option value="4">4 places</option></select></label>
+          <label>Displayed rounding<select id="rounding-mode"><option value="nearest">Round to nearest</option><option value="truncate">Truncate</option></select></label>
+          <button class="button button-accent" type="submit">Apply calculation settings</button>
+        </form>
+        <label class="switch-label"><input id="save-locally" type="checkbox"><span class="switch-track" aria-hidden="true"></span><span>Save in this browser (off by default)</span></label>
+      </div>
+    </details>
+  </main>
+
+  <footer class="footer"><span>GradePlan</span><div><button id="reset-demo" class="text-button" type="button">Restore example records</button></div><p>For official grades and academic standing, check your school’s handbook.</p><p class="icon-credit">Icons by <a href="https://www.figma.com/community/file/1166831539721848736" rel="noreferrer">480 Design</a> ? Solar Icons, CC BY 4.0.</p></footer>
+</body>
+</html>
