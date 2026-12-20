@@ -1,3 +1,6 @@
+import { analyzeAcademicText, analyzeDelimitedText, markPossibleDuplicates } from "./smart-import.js";
+import { extractAcademicFiles } from "./smart-import-runtime.js";
+
 const STORAGE_KEY = "gradeplan-local-v1";
 
 export const DEFAULT_SETTINGS = {
@@ -179,6 +182,7 @@ let state = { settings: { ...DEFAULT_SETTINGS, scale: { ...DEFAULT_SETTINGS.scal
 let scenario = { id: "", grade: "" };
 let isExample = true;
 let courseFormStatus = "completed";
+let importDraft = [];
 
 const fmt = (value, digits = Number(state.settings.precision || 2)) => {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -374,12 +378,144 @@ async function importFile(file) {
     if (file.name.toLowerCase().endsWith(".csv")) imported = { settings: state.settings, courses: parseCSV(text, state.settings.scale) };
     else imported = parseJSONBackup(text);
     if (!confirm(`Replace the current plan with ${imported.courses.length} imported course${imported.courses.length === 1 ? "" : "s"}?`)) return;
-    state = imported; isExample = false; populateSettings(); const saved = saveIfEnabled(); render(); if (saved) setNotice(`Imported ${state.courses.length} courses from ${file.name}.`);
+    state = imported; isExample = false; populateSettings(); const saved = saveIfEnabled(); render(); if (saved) setNotice(`Imported ${state.courses.length} courses from ${file.name}.`); $("#smart-import-dialog")?.close();
   } catch (error) { setNotice(`Import failed: ${error.message}`, "error"); }
   finally { $("#import-file").value = ""; }
 }
 
+function setSmartProgress(message, isError = false) {
+  const output = $("#smart-progress"); output.textContent = message; output.classList.toggle("is-error", isError);
+}
+function updateImportCount() {
+  const count = importDraft.filter(row => row.selected).length;
+  const duplicates = importDraft.filter(row => row.duplicate).length;
+  $("#import-count").textContent = count + " selected" + (duplicates ? " · " + duplicates + " possible duplicate" + (duplicates === 1 ? "" : "s") : "");
+  $("#confirm-import").disabled = count === 0;
+}
+function reviewInput(labelText, key, value, type = "text") {
+  const label = document.createElement("label"); label.className = "review-field";
+  const title = document.createElement("span"); title.textContent = labelText;
+  const input = document.createElement("input"); input.type = type; input.value = value === null || value === undefined ? "" : String(value); input.dataset.reviewKey = key;
+  if (key === "units") { input.min = "0.25"; input.max = "30"; input.step = "0.25"; input.inputMode = "decimal"; }
+  if (key === "grade") { input.min = String(state.settings.scale.min); input.max = String(state.settings.scale.max); input.step = String(state.settings.scale.step); input.inputMode = "decimal"; }
+  label.append(title, input); return label;
+}
+function reviewStatusField(value) {
+  const label = document.createElement("label"); label.className = "review-field";
+  const title = document.createElement("span"); title.textContent = "Status";
+  const select = document.createElement("select"); select.dataset.reviewKey = "status";
+  for (const [optionValue, text] of [["", "Choose status"], ["completed", "Completed"], ["projected", "Projected"], ["incomplete", "Incomplete"], ...TRANSCRIPT_MARKS.map(mark => [mark, mark])]) {
+    const option = document.createElement("option"); option.value = optionValue; option.textContent = text; select.append(option);
+  }
+  select.value = value; label.append(title, select); return label;
+}
+function missingImportFields(candidate) {
+  const missing = [];
+  for (const [key, label] of [["code", "course code"], ["name", "subject"], ["units", "units"], ["year", "school year"], ["term", "semester"], ["level", "year level"]]) if (!String(candidate[key] ?? "").trim()) missing.push(label);
+  if (!candidate.status) missing.push("status");
+  if (["completed", "projected"].includes(candidate.status) && (candidate.grade === "" || candidate.grade === null || candidate.grade === undefined)) missing.push("grade");
+  return missing;
+}
+function refreshImportNote(article, candidate) {
+  const note = article?.querySelector(".review-missing"); if (!note) return;
+  const missing = missingImportFields(candidate);
+  note.classList.toggle("has-missing", missing.length > 0);
+  note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record.";
+}
+function renderImportReview() {
+  const container = $("#import-candidates"); container.replaceChildren();
+  importDraft.forEach((candidate, index) => {
+    const article = document.createElement("article"); article.className = "import-row" + (candidate.duplicate ? " is-duplicate" : ""); article.dataset.reviewIndex = String(index);
+    const heading = document.createElement("div"); heading.className = "import-row-head";
+    const toggleLabel = document.createElement("label"); toggleLabel.className = "import-include";
+    const toggle = document.createElement("input"); toggle.type = "checkbox"; toggle.checked = candidate.selected; toggle.dataset.reviewSelect = String(index);
+    const toggleText = document.createElement("span"); toggleText.textContent = "Include"; toggleLabel.append(toggle, toggleText);
+    const identity = document.createElement("strong"); identity.className = "import-row-title"; identity.textContent = candidate.code || "Subject " + (index + 1);
+    const confidence = document.createElement("span"); confidence.className = "confidence-tag" + (candidate.confidence < 75 ? " needs-check" : "");
+    confidence.textContent = candidate.method === "ocr" ? candidate.confidence < 75 ? "OCR " + candidate.confidence + "% (check)" : "OCR " + candidate.confidence + "%" : candidate.method === "csv" ? "CSV match" : "Text match";
+    heading.append(toggleLabel, identity, confidence); article.append(heading);
+    if (candidate.duplicate) { const warning = document.createElement("p"); warning.className = "duplicate-warning"; warning.textContent = "Possible duplicate: this course, year, semester and year level already appear in your plan or this import. It is unchecked by default."; article.append(warning); }
+    const grid = document.createElement("div"); grid.className = "review-grid";
+    grid.append(reviewInput("Course code", "code", candidate.code), reviewInput("Subject", "name", candidate.name), reviewInput("Units", "units", candidate.units, "number"), reviewInput("School Year", "year", candidate.year), reviewInput("Semester", "term", candidate.term), reviewInput("Year Level", "level", candidate.level), reviewStatusField(candidate.status), reviewInput(candidate.status === "projected" ? "Estimated Grade" : "Final Grade", "grade", candidate.grade ?? "", "number"));
+    article.append(grid);
+    const missing = missingImportFields(candidate); const note = document.createElement("p"); note.className = "review-missing" + (missing.length ? " has-missing" : "");
+    note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record."; article.append(note);
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button import-remove"; remove.textContent = "Remove this row"; remove.dataset.reviewRemove = String(index); article.append(remove);
+    container.append(article);
+  });
+  $("#import-review").hidden = false; updateImportCount();
+}
+async function analyzeSmartImport() {
+  const files = [...$("#smart-files").files, ...$("#smart-camera").files];
+  const paste = $("#portal-text").value.trim();
+  if (!files.length && !paste) { setSmartProgress("Choose a file or paste grade rows first.", true); return; }
+  const backup = files.filter(file => file.name.toLowerCase().endsWith(".json"));
+  if (backup.length) {
+    if (files.length !== 1 || paste) { setSmartProgress("Import a GradePlan backup by itself, or clear it before reading other records.", true); return; }
+    $("#smart-import-dialog").close(); await importFile(backup[0]); return;
+  }
+  $("#analyze-import").disabled = true; $("#import-review").hidden = true;
+  try {
+    let candidates = await extractAcademicFiles(files, setSmartProgress);
+    if (paste) {
+      const firstLine = paste.split(/\r?\n/, 1)[0];
+      const parsed = /,|\t/.test(firstLine) ? analyzeDelimitedText(paste, { source: "Pasted text", confidence: 98 }) : analyzeAcademicText(paste, { source: "Pasted text", confidence: 92 });
+      candidates.push(...parsed);
+    }
+    candidates = markPossibleDuplicates(candidates, state.courses).map(row => ({ ...row, selected: !row.duplicate }));
+    if (!candidates.length) { setSmartProgress("No subject rows were recognized. Try a clearer photo, a text-based PDF, CSV, or paste the subject table.", true); return; }
+    importDraft = candidates; renderImportReview(); setSmartProgress("Found " + candidates.length + " possible subject" + (candidates.length === 1 ? "" : "s") + ". Check every value before adding.");
+  } catch (error) { setSmartProgress(error.message || "This record could not be read. Try another file or paste the subject rows.", true); }
+  finally { $("#analyze-import").disabled = false; }
+}
+function confirmSmartImport() {
+  const selected = importDraft.filter(row => row.selected);
+  if (!selected.length) { setSmartProgress("Select at least one subject to add.", true); return; }
+  const imported = [];
+  for (let index = 0; index < selected.length; index++) {
+    const row = selected[index];
+    try {
+      imported.push(validateCourse({ ...row, id: newId(), units: row.units === "" ? NaN : Number(row.units), grade: row.grade === "" || row.grade === null || row.grade === undefined ? null : Number(row.grade), date: new Date().toISOString().slice(0, 10) }, state.settings.scale));
+    } catch (error) {
+      const originalIndex = importDraft.indexOf(row); const article = $("#import-candidates").querySelector('[data-review-index="' + originalIndex + '"]');
+      const fieldKey = missingImportFields(row)[0]; const field = fieldKey ? article?.querySelector('[data-review-key="' + fieldKey + '"]') : null;
+      setSmartProgress("Subject " + (row.code || index + 1) + ": " + error.message, true); field?.focus(); return;
+    }
+  }
+  state.courses.push(...imported); isExample = false; const saved = saveIfEnabled(); render(); $("#smart-import-dialog").close(); importDraft = [];
+  if (saved) setNotice("Added " + imported.length + " subject" + (imported.length === 1 ? "" : "s") + " from Smart Import. Check the result against your school record.");
+}
+function wireSmartImport() {
+  $("#open-import").addEventListener("click", () => { $("#smart-files").value = ""; $("#smart-camera").value = ""; $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("No files are processed until you choose Read selected records."); $("#smart-import-dialog").showModal(); });
+  $("#close-import").addEventListener("click", () => $("#smart-import-dialog").close());
+  $("#smart-import-dialog").addEventListener("close", () => { importDraft = []; });
+  $("#cancel-import").addEventListener("click", () => { $("#import-review").hidden = true; $("#import-candidates").replaceChildren(); importDraft = []; setSmartProgress("You can choose another file or edit the plan."); });
+  $("#analyze-import").addEventListener("click", analyzeSmartImport);
+  $("#confirm-import").addEventListener("click", confirmSmartImport);
+  $("#import-candidates").addEventListener("input", event => {
+    const index = Number(event.target.closest("[data-review-index]")?.dataset.reviewIndex); const key = event.target.dataset.reviewKey;
+    if (Number.isInteger(index) && key && importDraft[index]) { importDraft[index][key] = event.target.value; refreshImportNote(event.target.closest(".import-row"), importDraft[index]); }
+  });
+  $("#import-candidates").addEventListener("change", event => {
+    const index = Number(event.target.closest("[data-review-index]")?.dataset.reviewIndex);
+    if (event.target.dataset.reviewSelect !== undefined && importDraft[index]) { importDraft[index].selected = event.target.checked; updateImportCount(); }
+    if (Number.isInteger(index) && event.target.dataset.reviewKey === "status" && importDraft[index]) {
+      importDraft[index].status = event.target.value;
+      const article = event.target.closest(".import-row");
+      const gradeInput = article?.querySelector("[data-review-key=grade]");
+      const gradeLabel = gradeInput?.parentElement?.querySelector("span");
+      if (["incomplete", ...TRANSCRIPT_MARKS].includes(event.target.value)) { importDraft[index].grade = null; if (gradeInput) gradeInput.value = ""; }
+      if (gradeLabel) gradeLabel.textContent = event.target.value === "projected" ? "Estimated Grade" : "Final Grade";
+      refreshImportNote(article, importDraft[index]);
+    }
+  });
+  $("#import-candidates").addEventListener("click", event => {
+    const index = Number(event.target.dataset.reviewRemove);
+    if (Number.isInteger(index) && importDraft[index]) { importDraft.splice(index, 1); renderImportReview(); }
+  });
+}
 function wire() {
+  wireSmartImport();
   $("#course-form").addEventListener("submit", addCourse);
   $(".add-subject-shortcut").addEventListener("click", () => { $("#add-subject").open = true; });
   $("#course-status").addEventListener("change", updateCourseFormStatus);

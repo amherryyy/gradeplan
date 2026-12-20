@@ -1,0 +1,14 @@
+﻿import { cp, copyFile, mkdir, readFile } from "node:fs/promises";
+import path from "node:path"; import { fileURLToPath } from "node:url";
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),".."),site=path.join(root,"site","vendor");
+const manifest=JSON.parse(await readFile(path.join(root,"package.json"),"utf8"));
+if(manifest.devDependencies?.["tesseract.js"]!=="7.0.0"||manifest.devDependencies?.["pdfjs-dist"]!=="6.5.438")throw new Error("Vendor versions differ from the reviewed package pins.");
+const copy=async(src,dst)=>{await mkdir(path.dirname(dst),{recursive:true});await copyFile(src,dst)};
+const copyDirectory=async(src,dst)=>{await mkdir(dst,{recursive:true});await cp(src,dst,{recursive:true,force:true})};
+const tess=path.join(root,"node_modules","tesseract.js"),core=path.join(root,"node_modules","tesseract.js-core"),pdf=path.join(root,"node_modules","pdfjs-dist");
+await copy(path.join(tess,"dist","tesseract.esm.min.js"),path.join(site,"tesseract","tesseract.esm.min.js"));await copy(path.join(tess,"dist","worker.min.js"),path.join(site,"tesseract","worker.min.js"));
+await copy(path.join(tess,"LICENSE.md"),path.join(site,"licenses","tesseract.js-LICENSE.txt"));await copy(path.join(tess,"dist","worker.min.js.LICENSE.txt"),path.join(site,"licenses","tesseract.js-worker-bundle-LICENSE.txt"));await copy(path.join(tess,"dist","tesseract.min.js.LICENSE.txt"),path.join(site,"licenses","tesseract.js-bundle-LICENSE.txt"));
+await copy(path.join(core,"LICENSE"),path.join(site,"licenses","tesseract.js-core-LICENSE.txt"));await copy(path.join(core,"tesseract-core-lstm.wasm.js"),path.join(site,"tesseract","core","tesseract-core-lstm.wasm.js"));await copy(path.join(core,"tesseract-core-lstm.wasm"),path.join(site,"tesseract","core","tesseract-core-lstm.wasm"));
+await copy(path.join(pdf,"LICENSE"),path.join(site,"licenses","pdfjs-dist-LICENSE.txt"));await copy(path.join(pdf,"build","pdf.min.mjs"),path.join(site,"pdfjs","pdf.min.mjs"));await copy(path.join(pdf,"build","pdf.worker.min.mjs"),path.join(site,"pdfjs","pdf.worker.min.mjs"));
+for(const directory of ["cmaps","standard_fonts","wasm","iccs","image_decoders"])await copyDirectory(path.join(pdf,directory),path.join(site,"pdfjs",directory));
+console.log("Prepared pinned, self-hosted PDF.js and Tesseract browser assets.");
