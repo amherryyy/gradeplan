@@ -42,7 +42,7 @@ test("runtime processing is local while OCR and PDF packages are pinned build-on
     "Tesseract must return positioned word data for table reconstruction");
   assert.match(runtime, /result\.data\.words/);
   assert.match(runtime, /tessedit_pageseg_mode:\s*"11"/);
-  assert.match(runtime, /retryUncertainFields\(canvas, worker, positioned, onProgress\)/);
+  assert.match(runtime, /retryUncertainFields\(canvas, worker, positioned, onProgress, signal\)/);
   assert.match(runtime, /tessedit_pageseg_mode:\s*"7"/);
   assert.match(runtime, /const factor = Math\.min\(1\.6, maxEdge \/ Math\.max\(image\.width, image\.height\)\)/,
     "full-page OCR keeps the tested bounded scale for table-row context");
