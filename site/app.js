@@ -41,7 +41,7 @@ export function validateCourse(course, scale) {
   c.excluded = Boolean(c.excluded);
   c.repeatGroup = String(c.repeatGroup || "").trim();
   c.date = String(c.date || "");
-  if (!c.id || !c.code || !c.name || !c.term || !c.year || !c.level) throw new Error("Course code, title, term, academic year, and year level are required.");
+  if (!c.id || !c.code || !c.name || !c.term || !c.level) throw new Error("Course code, title, term, and year level are required.");
   if (c.id.length > 80 || c.code.length > 32 || c.name.length > 100 || c.term.length > 40 || c.year.length > 20 || c.level.length > 20 || c.repeatGroup.length > 60) throw new Error("A course field exceeds its supported length.");
   const parsedDate = c.date ? new Date(`${c.date}T00:00:00Z`) : null;
   if (c.date && (!/^\d{4}-\d{2}-\d{2}$/.test(c.date) || Number.isNaN(parsedDate.valueOf()) || parsedDate.toISOString().slice(0, 10) !== c.date)) throw new Error("Course dates must use YYYY-MM-DD.");
@@ -183,6 +183,7 @@ let scenario = { id: "", grade: "" };
 let isExample = true;
 let courseFormStatus = "completed";
 let importDraft = [];
+let importSourceUrls = [];
 
 const fmt = (value, digits = Number(state.settings.precision || 2)) => {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -277,7 +278,7 @@ function render() {
     </article>`;
     }).join("");
     return `<section class="semester-group" aria-labelledby="${headingId}">
-      <header class="semester-heading"><div><h3 id="${headingId}">${escapeHtml(group.term)}</h3><p>${escapeHtml(group.year)} · Year Level ${escapeHtml(group.level)}</p></div><p class="semester-summary">${group.courses.length} subjects · ${unitTotal} units</p></header>
+      <header class="semester-heading"><div><h3 id="${headingId}">${escapeHtml(group.term)}</h3><p>${group.year ? `${escapeHtml(group.year)} · ` : "School year not shown · "}Year Level ${escapeHtml(group.level)}</p></div><p class="semester-summary">${group.courses.length} subjects · ${unitTotal} units</p></header>
       <div class="subject-list" role="list" aria-label="${escapeHtml(label)} subjects">${rows}</div>
     </section>`;
   }).join("") : `<p class="empty-row">No subjects match these filters. Add a subject or clear the filters.</p>`;
@@ -392,13 +393,31 @@ function updateImportCount() {
   $("#import-count").textContent = count + " selected" + (duplicates ? " · " + duplicates + " possible duplicate" + (duplicates === 1 ? "" : "s") : "");
   $("#confirm-import").disabled = count === 0;
 }
-function reviewInput(labelText, key, value, type = "text") {
+function reviewInput(labelText, key, value, type = "text", confidence = null, reviewIndex = "", alternatives = []) {
   const label = document.createElement("label"); label.className = "review-field";
   const title = document.createElement("span"); title.textContent = labelText;
   const input = document.createElement("input"); input.type = type; input.value = value === null || value === undefined ? "" : String(value); input.dataset.reviewKey = key;
   if (key === "units") { input.min = "0.25"; input.max = "30"; input.step = "0.25"; input.inputMode = "decimal"; }
   if (key === "grade") { input.min = String(state.settings.scale.min); input.max = String(state.settings.scale.max); input.step = String(state.settings.scale.step); input.inputMode = "decimal"; }
-  label.append(title, input); return label;
+  label.append(title, input);
+  if (Number.isFinite(confidence) && confidence < 75 && String(value ?? "").trim()) {
+    label.classList.add("needs-review");
+    const hint = document.createElement("span"); hint.className = "review-uncertain"; hint.textContent = "Check this reading";
+    const hintId = `review-uncertain-${reviewIndex}-${key}`;
+    input.setAttribute("aria-describedby", hintId); hint.id = hintId;
+    label.append(hint);
+  }
+  if (alternatives.length) {
+    const suggestions = document.createElement("div"); suggestions.className = "review-suggestions";
+    for (const alternative of alternatives) {
+      const button = document.createElement("button"); button.type = "button"; button.className = "text-button review-suggestion";
+      button.dataset.reviewSuggestion = String(reviewIndex); button.dataset.reviewSuggestionKey = key; button.dataset.reviewSuggestionValue = alternative.value;
+      button.textContent = `Check OCR retry: ${alternative.value}`;
+      suggestions.append(button);
+    }
+    label.append(suggestions);
+  }
+  return label;
 }
 function reviewStatusField(value) {
   const label = document.createElement("label"); label.className = "review-field";
@@ -411,7 +430,7 @@ function reviewStatusField(value) {
 }
 function missingImportFields(candidate) {
   const missing = [];
-  for (const [key, label] of [["code", "course code"], ["name", "subject"], ["units", "units"], ["year", "school year"], ["term", "semester"], ["level", "year level"]]) if (!String(candidate[key] ?? "").trim()) missing.push(label);
+  for (const [key, label] of [["code", "course code"], ["name", "subject"], ["units", "units"], ["term", "semester"], ["level", "year level"]]) if (!String(candidate[key] ?? "").trim()) missing.push(label);
   if (!candidate.status) missing.push("status");
   if (["completed", "projected"].includes(candidate.status) && (candidate.grade === "" || candidate.grade === null || candidate.grade === undefined)) missing.push("grade");
   return missing;
@@ -421,6 +440,39 @@ function refreshImportNote(article, candidate) {
   const missing = missingImportFields(candidate);
   note.classList.toggle("has-missing", missing.length > 0);
   note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record.";
+}
+function clearImportSourcePreviews() {
+  for (const source of importSourceUrls) URL.revokeObjectURL(source.url);
+  importSourceUrls = [];
+  const panel = $("#import-source-panel"), select = $("#import-source-select"), image = $("#import-source-image"), full = $("#import-source-full");
+  if (panel) { panel.hidden = true; panel.open = false; }
+  select?.replaceChildren(); image?.removeAttribute("src"); image?.setAttribute("hidden", "");
+  full?.removeAttribute("href");
+}
+function setImportSourcePreview(name) {
+  const source = importSourceUrls.find(item => item.name === name);
+  if (!source) return false;
+  const panel = $("#import-source-panel"), select = $("#import-source-select"), image = $("#import-source-image"), full = $("#import-source-full");
+  select.value = source.name; image.src = source.url; image.alt = `Preview of local source image ${source.name}`; image.hidden = false;
+  full.href = source.url; full.hidden = false; panel.hidden = false;
+  return true;
+}
+function prepareImportSourcePreviews(files) {
+  clearImportSourcePreviews();
+  for (const file of files) {
+    const extension = file.name.split(".").at(-1)?.toLowerCase();
+    if (!file.type.startsWith("image/") && !["jpg", "jpeg", "png", "webp", "bmp"].includes(extension)) continue;
+    importSourceUrls.push({ name: file.name, url: URL.createObjectURL(file) });
+  }
+  const select = $("#import-source-select");
+  for (const source of importSourceUrls) { const option = document.createElement("option"); option.value = source.name; option.textContent = source.name; select.append(option); }
+  const panel = $("#import-source-panel");
+  if (!importSourceUrls.length) return;
+  panel.hidden = false; panel.open = window.matchMedia("(min-width: 641px)").matches;
+  setImportSourcePreview(importSourceUrls[0].name);
+}
+function candidateSourceImage(candidate) {
+  return importSourceUrls.find(item => candidate.source === item.name || String(candidate.source || "").startsWith(item.name + ", page"));
 }
 function renderImportReview() {
   const container = $("#import-candidates"); container.replaceChildren();
@@ -434,9 +486,20 @@ function renderImportReview() {
     const confidence = document.createElement("span"); confidence.className = "confidence-tag" + (candidate.confidence < 75 ? " needs-check" : "");
     confidence.textContent = candidate.method === "ocr" ? candidate.confidence < 75 ? "OCR " + candidate.confidence + "% (check)" : "OCR " + candidate.confidence + "%" : candidate.method === "csv" ? "CSV match" : "Text match";
     heading.append(toggleLabel, identity, confidence); article.append(heading);
+    if (candidate.category === "future" || candidate.category === "alternative") {
+      const category = document.createElement("p"); category.className = `import-category import-category-${candidate.category}`;
+      category.textContent = candidate.category === "future" ? "Future curriculum · not graded" : "NSTP alternative · not graded";
+      article.append(category);
+    }
+    const sourceImage = candidateSourceImage(candidate);
+    if (sourceImage) {
+      const compare = document.createElement("button"); compare.type = "button"; compare.className = "text-button import-source-link"; compare.textContent = "Compare with source image";
+      compare.addEventListener("click", () => { setImportSourcePreview(sourceImage.name); $("#import-source-panel").open = true; $("#import-source-panel").scrollIntoView({ behavior: "smooth", block: "start" }); });
+      article.append(compare);
+    }
     if (candidate.duplicate) { const warning = document.createElement("p"); warning.className = "duplicate-warning"; warning.textContent = "Possible duplicate: this course, year, semester and year level already appear in your plan or this import. It is unchecked by default."; article.append(warning); }
     const grid = document.createElement("div"); grid.className = "review-grid";
-    grid.append(reviewInput("Course code", "code", candidate.code), reviewInput("Subject", "name", candidate.name), reviewInput("Units", "units", candidate.units, "number"), reviewInput("School Year", "year", candidate.year), reviewInput("Semester", "term", candidate.term), reviewInput("Year Level", "level", candidate.level), reviewStatusField(candidate.status), reviewInput(candidate.status === "projected" ? "Estimated Grade" : "Final Grade", "grade", candidate.grade ?? "", "number"));
+    grid.append(reviewInput("Course code", "code", candidate.code, "text", candidate.fieldConfidence?.code, index, candidate.fieldAlternatives?.code), reviewInput("Subject", "name", candidate.name, "text", candidate.fieldConfidence?.name, index), reviewInput("Units", "units", candidate.units, "number", candidate.fieldConfidence?.units, index, candidate.fieldAlternatives?.units), reviewInput("School Year", "year", candidate.year), reviewInput("Semester", "term", candidate.term), reviewInput("Year Level", "level", candidate.level), reviewStatusField(candidate.status), reviewInput(candidate.status === "projected" ? "Estimated Grade" : "Final Grade", "grade", candidate.grade ?? "", "number", candidate.fieldConfidence?.grade, index));
     article.append(grid);
     const missing = missingImportFields(candidate); const note = document.createElement("p"); note.className = "review-missing" + (missing.length ? " has-missing" : "");
     note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record."; article.append(note);
@@ -462,7 +525,8 @@ async function analyzeSmartImport() {
       const parsed = /,|\t/.test(firstLine) ? analyzeDelimitedText(paste, { source: "Pasted text", confidence: 98 }) : analyzeAcademicText(paste, { source: "Pasted text", confidence: 92 });
       candidates.push(...parsed);
     }
-    candidates = markPossibleDuplicates(candidates, state.courses).map(row => ({ ...row, selected: !row.duplicate }));
+    prepareImportSourcePreviews(files);
+    candidates = markPossibleDuplicates(candidates, state.courses).map(row => ({ ...row, selected: !row.duplicate && row.category !== "future" && row.category !== "alternative" }));
     if (!candidates.length) { setSmartProgress("No subject rows were recognized. Try a clearer photo, a text-based PDF, CSV, or paste the subject table.", true); return; }
     importDraft = candidates; renderImportReview(); setSmartProgress("Found " + candidates.length + " possible subject" + (candidates.length === 1 ? "" : "s") + ". Check every value before adding.");
   } catch (error) { setSmartProgress(error.message || "This record could not be read. Try another file or paste the subject rows.", true); }
@@ -475,7 +539,8 @@ function confirmSmartImport() {
   for (let index = 0; index < selected.length; index++) {
     const row = selected[index];
     try {
-      imported.push(validateCourse({ ...row, id: newId(), units: row.units === "" ? NaN : Number(row.units), grade: row.grade === "" || row.grade === null || row.grade === undefined ? null : Number(row.grade), date: new Date().toISOString().slice(0, 10) }, state.settings.scale));
+      const { category, remark, fieldConfidence, fieldAlternatives, ocrGeometry, confidence, source, method, selected: _selected, duplicate: _duplicate, ...course } = row;
+      imported.push(validateCourse({ ...course, id: newId(), units: row.units === "" ? NaN : Number(row.units), grade: row.grade === "" || row.grade === null || row.grade === undefined ? null : Number(row.grade), date: new Date().toISOString().slice(0, 10) }, state.settings.scale));
     } catch (error) {
       const originalIndex = importDraft.indexOf(row); const article = $("#import-candidates").querySelector('[data-review-index="' + originalIndex + '"]');
       const fieldKey = missingImportFields(row)[0]; const field = fieldKey ? article?.querySelector('[data-review-key="' + fieldKey + '"]') : null;
@@ -486,15 +551,29 @@ function confirmSmartImport() {
   if (saved) setNotice("Added " + imported.length + " subject" + (imported.length === 1 ? "" : "s") + " from Smart Import. Check the result against your school record.");
 }
 function wireSmartImport() {
-  $("#open-import").addEventListener("click", () => { $("#smart-files").value = ""; $("#smart-camera").value = ""; $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("No files are processed until you choose Read selected records."); $("#smart-import-dialog").showModal(); });
+  $("#open-import").addEventListener("click", () => { clearImportSourcePreviews(); $("#smart-files").value = ""; $("#smart-camera").value = ""; $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("No files are processed until you choose Read selected records."); $("#smart-import-dialog").showModal(); });
   $("#close-import").addEventListener("click", () => $("#smart-import-dialog").close());
-  $("#smart-import-dialog").addEventListener("close", () => { importDraft = []; });
-  $("#cancel-import").addEventListener("click", () => { $("#import-review").hidden = true; $("#import-candidates").replaceChildren(); importDraft = []; setSmartProgress("You can choose another file or edit the plan."); });
+  $("#smart-import-dialog").addEventListener("close", () => { importDraft = []; clearImportSourcePreviews(); });
+  $("#cancel-import").addEventListener("click", () => { $("#import-review").hidden = true; $("#import-candidates").replaceChildren(); importDraft = []; clearImportSourcePreviews(); setSmartProgress("You can choose another file or edit the plan."); });
+  $("#import-source-select").addEventListener("change", event => setImportSourcePreview(event.target.value));
   $("#analyze-import").addEventListener("click", analyzeSmartImport);
   $("#confirm-import").addEventListener("click", confirmSmartImport);
   $("#import-candidates").addEventListener("input", event => {
     const index = Number(event.target.closest("[data-review-index]")?.dataset.reviewIndex); const key = event.target.dataset.reviewKey;
     if (Number.isInteger(index) && key && importDraft[index]) { importDraft[index][key] = event.target.value; refreshImportNote(event.target.closest(".import-row"), importDraft[index]); }
+  });
+  $("#import-candidates").addEventListener("click", event => {
+    const button = event.target.closest("[data-review-suggestion]");
+    if (!button) return;
+    const index = Number(button.dataset.reviewSuggestion), key = button.dataset.reviewSuggestionKey;
+    const candidate = importDraft[index], article = button.closest("[data-review-index]");
+    if (!candidate || !article || !key) return;
+    const value = button.dataset.reviewSuggestionValue;
+    candidate[key] = value;
+    const input = article.querySelector(`[data-review-key="${key}"]`);
+    if (input) { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    button.closest(".review-suggestions")?.remove();
+    refreshImportNote(article, candidate);
   });
   $("#import-candidates").addEventListener("change", event => {
     const index = Number(event.target.closest("[data-review-index]")?.dataset.reviewIndex);
