@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { analyzeAcademicText, analyzeOcrWords } from "../site/smart-import.js";
+import { importChoiceGroup, importCourseStatus, remainingUnitsForPlan, validateCourse } from "../site/app.js";
 
 const siasFixture = JSON.parse(await readFile(new URL("./fixtures/sias-synthetic-layout.json", import.meta.url), "utf8"));
 
@@ -61,6 +62,24 @@ test("SIAS-style positioned OCR separates Grade, Remark and Take columns across 
   assert.ok(alternative);
   assert.equal(alternative.status, "", "an ungraded NSTP alternative must not be marked projected or completed");
   assert.equal(rows[41].category, "future");
+});
+
+test("SIAS future curriculum and NSTP alternatives survive conversion into the academic plan", () => {
+  const rows = analyzeOcrWords(siasLayoutWords(), { source: "synthetic-sias-layout.png", confidence: 91 });
+  const courses = rows.map((row, index) => validateCourse({
+    id: `sias-${index}`, code: row.code, name: row.name, units: row.units, term: row.term,
+    year: row.year, level: row.level, status: importCourseStatus(row), grade: row.grade,
+    excluded: false, choiceGroup: importChoiceGroup(row), choiceSelected: false,
+  }, { min: 1, max: 5, step: 0.25 }));
+  assert.equal(courses.length, 55);
+  assert.equal(courses.filter(course => course.status === "completed" && course.grade !== null).length, 37);
+  assert.equal(courses.filter(course => course.status === "planned" && course.grade === null).length, 14);
+  assert.equal(courses.filter(course => course.status === "alternative" && course.grade === null).length, 4);
+  assert.equal(remainingUnitsForPlan(courses), 42, "unselected alternative NSTP rows add no units");
+  const groups = [...new Set(courses.filter(course => course.status === "alternative").map(course => course.choiceGroup))];
+  assert.equal(groups.length, 2, "the two NSTP choices in each semester form one selection group");
+  for (const group of groups) courses.find(course => course.choiceGroup === group).choiceSelected = true;
+  assert.equal(remainingUnitsForPlan(courses), 48, "one three-unit NSTP choice per semester increases remaining units by six");
 });
 
 test("curriculum year text alone never fills School Year", () => {

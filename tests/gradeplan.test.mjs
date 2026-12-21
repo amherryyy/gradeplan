@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SETTINGS, effectiveAttempts, editNumericGrade, exportBackup, parseCSV, parseJSONBackup,
-  requiredAverage, roundForDisplay, sampleCourses, serializeCSV, validateCourse, validateScale, weightedAverage,
+  requiredAverage, requiredAverageForPlan, remainingCoursesForPlan, remainingUnitsForPlan, roundForDisplay,
+  sampleCourses, serializeCSV, validateCourse, validateScale, weightedAverage,
 } from "../site/app.js";
 
 const scale = DEFAULT_SETTINGS.scale;
@@ -68,6 +69,52 @@ test("target average is unit-weighted and identifies the current and remaining u
   assert.equal(requiredAverage([], 1.6875, 6).value, null);
 });
 
+test("future subjects remain ungraded, excluded courses and unselected NSTP alternatives do not add units", () => {
+  const plan = [
+    { id: "done", code: "GE 1", name: "Completed", units: 3, term: "1st semester", year: "2025-26", level: "1", status: "completed", grade: 1.5, excluded: false },
+    { id: "future", code: "CS 1", name: "Future", units: 3, term: "2nd semester", year: "2025-26", level: "1", status: "planned", grade: null, excluded: false },
+    { id: "excluded", code: "PE 1", name: "Excluded", units: 2, term: "2nd semester", year: "2025-26", level: "1", status: "planned", grade: null, excluded: true },
+    { id: "rotc", code: "ROTC 1", name: "NSTP", units: 3, term: "2nd semester", year: "2025-26", level: "1", status: "alternative", grade: null, excluded: false, choiceGroup: "nstp-1", choiceSelected: false },
+    { id: "lts", code: "LTS 1", name: "NSTP", units: 3, term: "2nd semester", year: "2025-26", level: "1", status: "alternative", grade: null, excluded: false, choiceGroup: "nstp-1", choiceSelected: true },
+  ].map(course => validateCourse(course, scale));
+  assert.equal(weightedAverage(plan).value, 1.5);
+  assert.equal(remainingUnitsForPlan(plan), 6, "one confirmed NSTP option adds units; the excluded and unselected option do not");
+  assert.deepEqual(remainingCoursesForPlan(plan).map(course => course.id), ["future", "lts"]);
+  const target = requiredAverageForPlan(plan, 1.75, remainingCoursesForPlan(plan), { repeatPolicy: "latest", direction: "lower" }, scale);
+  assert.ok(Math.abs(target.value - 1.875) < 1e-8);
+  assert.equal(target.remainingUnits, 6);
+});
+
+test("planned grade editing remains hypothetical until a grade is explicitly entered and can be cleared", () => {
+  const planned = validateCourse({ id: "future", code: "CS 1", name: "Planned", units: 3, term: "2nd semester", year: "2025-26", level: "1", status: "planned", grade: null, excluded: false }, scale);
+  assert.equal(planned.grade, null);
+  const projected = editNumericGrade(planned, "2.25", scale);
+  assert.equal(projected.status, "projected");
+  assert.equal(editNumericGrade(projected, "", scale).status, "planned");
+  const option = validateCourse({ ...planned, status: "alternative", choiceGroup: "nstp-1" }, scale);
+  assert.equal(editNumericGrade(option, "1.5", scale).status, "projected");
+  assert.equal(editNumericGrade({ ...option, status: "projected", grade: 1.5 }, "", scale).status, "alternative");
+});
+
+test("planned target math follows higher-is-better scales too", () => {
+  const higher = validateScale({ min: 0, max: 100, step: 1, direction: "higher" });
+  const courses = [validateCourse({ id: "done", code: "MATH 1", name: "Completed", units: 3, term: "1st semester", year: "2025-26", level: "1", status: "completed", grade: 80, excluded: false }, higher)];
+  const planned = [validateCourse({ id: "future", code: "MATH 2", name: "Future", units: 3, term: "2nd semester", year: "2025-26", level: "1", status: "planned", grade: null, excluded: false }, higher)];
+  const result = requiredAverageForPlan(courses, 85, planned, { repeatPolicy: "latest", direction: "higher" }, higher);
+  assert.ok(Math.abs(result.value - 90) < 1e-8);
+});
+
+test("remaining repeated subjects follow latest, best, and count-all policies", () => {
+  const attempts = [
+    { id: "done", code: "CS 200", name: "Repeat", units: 3, term: "1st semester", year: "2025-26", level: "2", status: "completed", grade: 2.5, repeatGroup: "CS200", excluded: false },
+    { id: "planned-a", code: "CS 200", name: "Repeat", units: 3, term: "1st semester", year: "2026-27", level: "3", status: "planned", grade: null, repeatGroup: "CS200", excluded: false },
+    { id: "planned-b", code: "CS 200", name: "Repeat", units: 3, term: "2nd semester", year: "2026-27", level: "3", status: "planned", grade: null, repeatGroup: "CS200", excluded: false },
+  ].map(course => validateCourse(course, scale));
+  assert.equal(remainingUnitsForPlan(attempts, { repeatPolicy: "latest" }), 3);
+  assert.equal(remainingUnitsForPlan(attempts, { repeatPolicy: "best" }), 3);
+  assert.equal(remainingUnitsForPlan(attempts, { repeatPolicy: "all" }), 6);
+});
+
 test("display rounding is configurable while the underlying average stays precise", () => {
   assert.equal(roundForDisplay(1.23456, 2, "nearest"), 1.23);
   assert.equal(roundForDisplay(1.239, 2, "nearest"), 1.24);
@@ -114,6 +161,15 @@ test("JSON backup round trip preserves settings and validates imported records",
   assert.throws(() => parseJSONBackup(badGrade), /increments/);
 });
 
+test("JSON backup round trip preserves ungraded curriculum and NSTP selections", () => {
+  const courses = [
+    validateCourse({ id: "future", code: "CS 201", name: "Future subject", units: 3, term: "1st semester", year: "2027-28", level: "3", status: "planned", grade: null, excluded: false }, scale),
+    validateCourse({ id: "nstp", code: "LTS 2", name: "Literacy Training Service 2", units: 3, term: "2nd semester", year: "2027-28", level: "3", status: "alternative", grade: null, excluded: false, choiceGroup: "NSTP:2027-28:3:2nd semester", choiceSelected: true }, scale),
+  ];
+  const restored = parseJSONBackup(exportBackup(DEFAULT_SETTINGS, courses));
+  assert.deepEqual(restored.courses, courses);
+});
+
 test("CSV export/import handles delimiters, quotes, newlines, incomplete grades and excluded rows", () => {
   const courses = [
     { id: "one", code: "ENG, 1", name: '=SUM("and",1)', units: 3, term: "1st semester", year: "2026–27", level: "1", status: "completed", grade: 1.75, excluded: true, repeatGroup: "", date: "2026-10-01" },
@@ -122,7 +178,7 @@ test("CSV export/import handles delimiters, quotes, newlines, incomplete grades 
   const csv = serializeCSV(courses);
   assert.match(csv, /\t=SUM/);
   const parsed = parseCSV(csv, scale);
-  assert.deepEqual(parsed, courses);
+  assert.deepEqual(parsed, courses.map(course => ({ ...course, choiceGroup: "", choiceSelected: false })));
   assert.throws(() => parseCSV('code,name,units,term,year,level,status,grade\nCS 1,"unclosed,3,1st,2026,1,completed,1', scale), /unclosed/);
   assert.throws(() => parseCSV('code,name,units,term,year,level,status,grade\nCS 1,Intro,0,1st,2026,1,completed,1', scale), /units/);
 });
