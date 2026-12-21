@@ -34,9 +34,14 @@
       <label class="import-picker import-camera">Use camera<input id="smart-camera" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" capture="environment"></label>
       <label class="import-backup">GradePlan backup<input id="import-file" class="visually-hidden" type="file" accept=".json,application/json"></label>
     </div>
+    <section id="smart-selection" class="smart-selection" aria-label="Selected files" hidden>
+      <div class="smart-selection-head"><strong id="smart-selection-count"></strong><button id="clear-smart-files" class="text-button" type="button">Clear files</button></div>
+      <ul id="smart-file-list" class="smart-file-list"></ul>
+    </section>
     <label class="paste-label" for="portal-text">Or paste portal text</label>
     <textarea id="portal-text" rows="5" placeholder="Paste the subject rows and any School Year, Semester or Year Level heading."></textarea>
-    <div class="import-actions"><button id="analyze-import" class="button button-accent" type="button">Read selected records</button><p id="smart-progress" role="status" aria-live="polite">No files are processed until you choose Read selected records.</p></div>
+    <div class="import-actions"><button id="analyze-import" class="button button-accent" type="button">Read selected records</button><button id="cancel-reading" class="button button-light" type="button" hidden>Cancel reading</button><p id="smart-progress" role="status" aria-live="polite">Choose a file or paste grade rows to get started.</p></div>
+    <progress id="smart-progress-bar" class="smart-progress-bar" max="100" value="0" aria-label="Reading progress" hidden></progress>
     <section id="import-review" class="import-review" aria-labelledby="import-review-title" hidden>
       <div class="import-review-head"><div><h3 id="import-review-title">Review subjects</h3><p>Blank details stay blank. Correct unclear values before import.</p></div><p id="import-count" class="import-count"></p></div>
       <p class="import-confidence-note">Recognition confidence is an OCR reading signal, not a guarantee. Check every subject and grade against your record.</p>

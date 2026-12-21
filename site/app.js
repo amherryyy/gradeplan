@@ -184,6 +184,9 @@ let isExample = true;
 let courseFormStatus = "completed";
 let importDraft = [];
 let importSourceUrls = [];
+let selectedSmartFiles = [];
+let smartFileObjectUrls = new Map();
+let smartReadController = null;
 
 const fmt = (value, digits = Number(state.settings.precision || 2)) => {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -387,6 +390,46 @@ async function importFile(file) {
 function setSmartProgress(message, isError = false) {
   const output = $("#smart-progress"); output.textContent = message; output.classList.toggle("is-error", isError);
 }
+function smartFileKey(file) { return `${file.name}|${file.size}|${file.lastModified}`; }
+function renderSmartSelection() {
+  const panel = $("#smart-selection"), list = $("#smart-file-list");
+  list.replaceChildren();
+  panel.hidden = selectedSmartFiles.length === 0;
+  $("#smart-selection-count").textContent = selectedSmartFiles.length
+    ? `${selectedSmartFiles.length} file${selectedSmartFiles.length === 1 ? "" : "s"} ready to read` : "";
+  selectedSmartFiles.forEach((file, index) => {
+    const item = document.createElement("li"); item.className = "smart-file-item";
+    const preview = document.createElement("span"); preview.className = "smart-file-preview";
+    if (file.type.startsWith("image/")) {
+      const key = smartFileKey(file);
+      let url = smartFileObjectUrls.get(key);
+      if (!url) { url = URL.createObjectURL(file); smartFileObjectUrls.set(key, url); }
+      const image = document.createElement("img"); image.src = url; image.alt = ""; preview.append(image);
+    } else { preview.textContent = file.name.toLowerCase().endsWith(".pdf") ? "PDF" : file.name.split(".").at(-1)?.toUpperCase() || "FILE"; }
+    const detail = document.createElement("span"); detail.className = "smart-file-detail";
+    const name = document.createElement("strong"); name.textContent = file.name;
+    const size = document.createElement("small"); size.textContent = `${(file.size / 1024 / 1024).toFixed(file.size < 1000000 ? 2 : 1)} MB`;
+    detail.append(name, size);
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "smart-file-remove"; remove.dataset.smartFileRemove = String(index); remove.setAttribute("aria-label", `Remove ${file.name}`); remove.textContent = "Remove";
+    remove.disabled = Boolean(smartReadController);
+    item.append(preview, detail, remove); list.append(item);
+  });
+  $("#clear-smart-files").disabled = Boolean(smartReadController);
+  const analyze = $("#analyze-import");
+  analyze.disabled = Boolean(smartReadController);
+  analyze.textContent = selectedSmartFiles.length ? `Read ${selectedSmartFiles.length} selected file${selectedSmartFiles.length === 1 ? "" : "s"}` : "Read pasted records";
+}
+function addSmartFiles(files) {
+  const known = new Set(selectedSmartFiles.map(smartFileKey));
+  for (const file of files) if (!known.has(smartFileKey(file))) { selectedSmartFiles.push(file); known.add(smartFileKey(file)); }
+  renderSmartSelection();
+  if (selectedSmartFiles.length) setSmartProgress(`${selectedSmartFiles.length} file${selectedSmartFiles.length === 1 ? " is" : "s are"} ready. Choose Read selected files to review the subjects.`);
+}
+function clearSmartFiles() {
+  for (const url of smartFileObjectUrls.values()) URL.revokeObjectURL(url);
+  smartFileObjectUrls.clear(); selectedSmartFiles = [];
+  $("#smart-files").value = ""; $("#smart-camera").value = ""; renderSmartSelection();
+}
 function updateImportCount() {
   const count = importDraft.filter(row => row.selected).length;
   const duplicates = importDraft.filter(row => row.duplicate).length;
@@ -509,7 +552,7 @@ function renderImportReview() {
   $("#import-review").hidden = false; updateImportCount();
 }
 async function analyzeSmartImport() {
-  const files = [...$("#smart-files").files, ...$("#smart-camera").files];
+  const files = [...selectedSmartFiles];
   const paste = $("#portal-text").value.trim();
   if (!files.length && !paste) { setSmartProgress("Choose a file or paste grade rows first.", true); return; }
   const backup = files.filter(file => file.name.toLowerCase().endsWith(".json"));
@@ -517,9 +560,12 @@ async function analyzeSmartImport() {
     if (files.length !== 1 || paste) { setSmartProgress("Import a GradePlan backup by itself, or clear it before reading other records.", true); return; }
     $("#smart-import-dialog").close(); await importFile(backup[0]); return;
   }
-  $("#analyze-import").disabled = true; $("#import-review").hidden = true;
+  smartReadController = new AbortController();
+  $("#analyze-import").disabled = true; $("#cancel-reading").hidden = false; $("#smart-progress-bar").hidden = false; $("#smart-progress-bar").removeAttribute("value"); $("#import-review").hidden = true;
+  renderSmartSelection();
+  const startedAt = performance.now();
   try {
-    let candidates = await extractAcademicFiles(files, setSmartProgress);
+    let candidates = await extractAcademicFiles(files, setSmartProgress, { signal: smartReadController.signal });
     if (paste) {
       const firstLine = paste.split(/\r?\n/, 1)[0];
       const parsed = /,|\t/.test(firstLine) ? analyzeDelimitedText(paste, { source: "Pasted text", confidence: 98 }) : analyzeAcademicText(paste, { source: "Pasted text", confidence: 92 });
@@ -527,10 +573,20 @@ async function analyzeSmartImport() {
     }
     prepareImportSourcePreviews(files);
     candidates = markPossibleDuplicates(candidates, state.courses).map(row => ({ ...row, selected: !row.duplicate && row.category !== "future" && row.category !== "alternative" }));
-    if (!candidates.length) { setSmartProgress("No subject rows were recognized. Try a clearer photo, a text-based PDF, CSV, or paste the subject table.", true); return; }
-    importDraft = candidates; renderImportReview(); setSmartProgress("Found " + candidates.length + " possible subject" + (candidates.length === 1 ? "" : "s") + ". Check every value before adding.");
-  } catch (error) { setSmartProgress(error.message || "This record could not be read. Try another file or paste the subject rows.", true); }
-  finally { $("#analyze-import").disabled = false; }
+    if (!candidates.length) { setSmartProgress("No subject rows were recognized. Try a sharper, well-lit photo, a text-based PDF, CSV, or paste the subject table. Your selected file is still here so you can retry.", true); return; }
+    importDraft = candidates; renderImportReview();
+    const summary = ["completed", "future", "alternative"].map(category => {
+      const count = candidates.filter(row => row.category === category).length;
+      return count ? `${count} ${category === "completed" ? "graded" : category === "future" ? "future" : "alternative"}` : "";
+    }).filter(Boolean).join(", ");
+    const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
+    setSmartProgress(`Found ${candidates.length} possible subjects${summary ? ` (${summary})` : ""} in ${seconds}s. Compare uncertain fields with the source, then choose the subjects to add.`);
+  } catch (error) {
+    if (error.name === "AbortError") setSmartProgress("Reading cancelled. Your selected files are ready to retry.");
+    else setSmartProgress(`${error.message || "This record could not be read."} Your selected files are still here; choose another file or try again.`, true);
+  } finally {
+    smartReadController = null; $("#cancel-reading").hidden = true; $("#cancel-reading").disabled = false; $("#smart-progress-bar").hidden = true; $("#smart-progress-bar").value = 0; renderSmartSelection();
+  }
 }
 function confirmSmartImport() {
   const selected = importDraft.filter(row => row.selected);
@@ -548,12 +604,22 @@ function confirmSmartImport() {
     }
   }
   state.courses.push(...imported); isExample = false; const saved = saveIfEnabled(); render(); $("#smart-import-dialog").close(); importDraft = [];
-  if (saved) setNotice("Added " + imported.length + " subject" + (imported.length === 1 ? "" : "s") + " from Smart Import. Check the result against your school record.");
+  setNotice(`Added ${imported.length} subject${imported.length === 1 ? "" : "s"} from Smart Import${saved ? ". Your plan is saved on this device." : ". Turn on device saving in Settings if you want to keep this plan after closing the browser."}`);
 }
 function wireSmartImport() {
-  $("#open-import").addEventListener("click", () => { clearImportSourcePreviews(); $("#smart-files").value = ""; $("#smart-camera").value = ""; $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("No files are processed until you choose Read selected records."); $("#smart-import-dialog").showModal(); });
+  $("#open-import").addEventListener("click", () => { clearImportSourcePreviews(); clearSmartFiles(); $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("Choose a file or paste grade rows to get started."); $("#smart-import-dialog").showModal(); });
   $("#close-import").addEventListener("click", () => $("#smart-import-dialog").close());
-  $("#smart-import-dialog").addEventListener("close", () => { importDraft = []; clearImportSourcePreviews(); });
+  $("#smart-import-dialog").addEventListener("close", () => { smartReadController?.abort(); importDraft = []; clearImportSourcePreviews(); clearSmartFiles(); });
+  $("#smart-files").addEventListener("change", event => { addSmartFiles(event.target.files); event.target.value = ""; });
+  $("#smart-camera").addEventListener("change", event => { addSmartFiles(event.target.files); event.target.value = ""; });
+  $("#smart-file-list").addEventListener("click", event => {
+    const button = event.target.closest("[data-smart-file-remove]"); if (!button) return;
+    const index = Number(button.dataset.smartFileRemove), [file] = selectedSmartFiles.splice(index, 1);
+    if (file) { URL.revokeObjectURL(smartFileObjectUrls.get(smartFileKey(file)) || ""); smartFileObjectUrls.delete(smartFileKey(file)); }
+    renderSmartSelection(); setSmartProgress(selectedSmartFiles.length ? `${selectedSmartFiles.length} file${selectedSmartFiles.length === 1 ? " is" : "s are"} ready to read.` : "File removed. Choose another file or paste grade rows.");
+  });
+  $("#clear-smart-files").addEventListener("click", () => { clearSmartFiles(); setSmartProgress("Files cleared. Choose another file or paste grade rows."); });
+  $("#cancel-reading").addEventListener("click", () => { if (smartReadController) { $("#cancel-reading").disabled = true; setSmartProgress("Cancelling local reading…"); smartReadController.abort(); } });
   $("#cancel-import").addEventListener("click", () => { $("#import-review").hidden = true; $("#import-candidates").replaceChildren(); importDraft = []; clearImportSourcePreviews(); setSmartProgress("You can choose another file or edit the plan."); });
   $("#import-source-select").addEventListener("change", event => setImportSourcePreview(event.target.value));
   $("#analyze-import").addEventListener("click", analyzeSmartImport);

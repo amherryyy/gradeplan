@@ -62,12 +62,12 @@ function contextualValue(text, field) {
     return match ? clean(match[1]).replace(/\s*[-/–]\s*/g, "-") : "";
   }
   if (field === "term") {
-    const match = source.match(/\b(summer(?:\s*\/\s*mid[- ]?yr|\s+mid[- ]?year)?|mid[- ]?year)\b/i)
+    const match = source.match(/\b(summer(?:\s*\/\s*mid[- ]?yr|\s+mid[- ]?year)?|mid[- ]?y(?:r|yr|ear))\b/i)
       || source.match(/\b(1st|first|2nd|second|3rd|third)\s*(?:semester|sem|term)\b/i)
       || source.match(/\b(?:semester|sem|term)\s*[:#-]?\s*(1st|first|2nd|second|3rd|third)\b/i);
     if (!match) return "";
     const value = match[1].toLowerCase();
-    if (value.includes("summer") || value.includes("midyear")) return "summer term";
+    if (value.includes("summer") || value.startsWith("mid")) return "summer term";
     if (value.startsWith("1") || value === "first") return "1st semester";
     if (value.startsWith("2") || value === "second") return "2nd semester";
     return "3rd semester";
@@ -86,11 +86,21 @@ function numericValue(value) {
   return match ? Number(match[0]) : null;
 }
 function updateSectionContext(context, line) {
-  const year = contextualValue(line, "year"), term = contextualValue(line, "term"), level = contextualValue(line, "level");
-  if (year && /(?:school|academic)\s*year|\b(?:sy|ay)\b/i.test(line)) context.year = year;
-  if (term && /\b(?:semester|sem|term|summer|mid[- ]?yr|mid[- ]?year)\b/i.test(line)) context.term = term;
-  if (level && /\b(?:year|level)\b/i.test(line)) context.level = level;
+  const source = clean(line)
+    .replace(/[^\p{L}\p{N}\s,/-]+/gu, " ")
+    .replace(/\b[iIl]st(?=\s*(?:year|semester))/gi, "1st")
+    .replace(/\b([1-6])\s*(st|nd|rd|th)(?=\s*(?:year|semester))/gi, "$1$2")
+    .replace(/\b(1st|2nd|3rd|4th|5th|6th|first|second|third|fourth|fifth|sixth)\s*(?=year|semester)/gi, "$1 ");
+  const year = contextualValue(source, "year"), term = contextualValue(source, "term"), level = contextualValue(source, "level");
+  if (year && /(?:school|academic)\s*year|\b(?:sy|ay)\b/i.test(source)) context.year = year;
+  if (term && /\b(?:semester|sem|term|summer|mid[- ]?y(?:r|yr|ear))\b/i.test(source)) context.term = term;
+  if (level && /\b(?:year|level)\b/i.test(source)) context.level = level;
   return context;
+}
+export function parseAcademicSectionHeading(value) {
+  const context = { year: "", level: "", term: "" };
+  updateSectionContext(context, value);
+  return context.level && context.term ? context : null;
 }
 function candidateFromFields(fields, { confidence, source, method = "text" }) {
   const code = clean(fields.code);
@@ -240,15 +250,33 @@ function wordBounds(words) {
     x1: Math.max(...words.map(word => word.x1)), y1: Math.max(...words.map(word => word.y1)),
   };
 }
-function isAlternativeTrack(code) { return /^(?:ROTC|LTS)(?:\s|$)/i.test(clean(code)); }
+function isAlternativeTrack(code) { return /^(?:ROTC|LTS)\s*(?:\d|$)/i.test(clean(code)); }
+
+export function findOcrColumnRanges(rawWords) {
+  for (const line of ocrLines(rawWords)) {
+    const ranges = ocrHeader(line.words);
+    if (ranges) return Object.fromEntries(ranges);
+  }
+  return null;
+}
 
 /** Parse table-shaped OCR using word coordinates so historical Take columns cannot become grades. */
-export function analyzeOcrWords(rawWords, { source = "Photo", confidence = 55 } = {}) {
+export function analyzeOcrWords(rawWords, { source = "Photo", confidence = 55, sectionAnchors = [] } = {}) {
   const lines = ocrLines(rawWords);
   let header = null;
+  let anchorIndex = 0;
   const section = { year: "", level: "", term: "" };
   const candidates = [];
   for (const line of lines) {
+    while (anchorIndex < sectionAnchors.length && Number(sectionAnchors[anchorIndex].y) <= line.centerY) {
+      const anchor = sectionAnchors[anchorIndex++];
+      section.year = "";
+      section.level = "";
+      section.term = "";
+      updateSectionContext(section, anchor.text);
+    }
+    if (sectionAnchors.some(anchor => Number.isFinite(anchor.y0) && Number.isFinite(anchor.y1)
+      && line.centerY >= anchor.y0 && line.centerY <= anchor.y1)) continue;
     const foundHeader = ocrHeader(line.words);
     if (foundHeader) { header = foundHeader; continue; }
     updateSectionContext(section, line.text);
@@ -258,7 +286,7 @@ export function analyzeOcrWords(rawWords, { source = "Photo", confidence = 55 } 
     const unitWords = wordsInRange(line.words, header.get("units"));
     const gradeWords = wordsInRange(line.words, header.get("grade"));
     const remarkWords = wordsInRange(line.words, header.get("remark"));
-    const code = codeWords.map(word => word.text).join(" ").trim();
+    const code = codeWords.map(word => word.text).join(" ").trim().replace(/^[^A-Z0-9]+/i, "");
     const name = nameWords.map(word => word.text).join(" ").trim();
     const unitReading = textInRange(line.words, header.get("units"));
     const grade = textInRange(line.words, header.get("grade"));
