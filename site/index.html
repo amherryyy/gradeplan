@@ -118,12 +118,15 @@
             <label>Status<select id="course-status" name="status">
               <option value="completed">Completed</option>
               <option value="projected">Projected</option>
+              <option value="planned">Planned (no grade yet)</option>
+              <option value="alternative">NSTP option (no grade yet)</option>
               <option value="incomplete">Incomplete (non-counting)</option>
               <option value="INC">INC</option><option value="IP">IP</option><option value="P">P</option>
               <option value="F">F</option><option value="W">W</option><option value="DRP">DRP</option>
             </select></label>
             <label><span id="course-grade-label">Final Grade</span><input id="course-grade" name="grade" type="number" required step="0.25" value="1.5"></label>
             <label class="form-wide">Repeat group <span class="optional">Optional; same label links attempts</span><input name="repeatGroup" maxlength="60" placeholder="e.g. CS 201"></label>
+            <label id="alternative-group-field" class="form-wide" hidden>Alternative group <span class="optional">Use the same label for options you may choose between</span><input name="choiceGroup" maxlength="120" placeholder="e.g. NSTP 1st semester"></label>
             <button class="button button-accent" type="submit">Add Subject <span aria-hidden="true">↗</span></button>
           </form>
         </details>
@@ -134,19 +137,24 @@
           <h2 id="target-title">Target GWA</h2>
           <p class="tool-copy">Calculate the average grade needed across your remaining units.</p>
           <form id="target-form" class="stack-form">
+            <label>Plan target for<select id="target-mode"><option value="semester">Semester GWA</option><option value="future-semester">Future semester GWA</option><option value="graduation">Graduation GWA</option><option value="custom">Custom remaining units</option></select></label>
+            <label id="target-period-field">Academic period<select id="target-period"></select></label>
+            <p id="target-period-note" class="field-note"></p>
             <label>Target GWA<input id="target-value" type="number" step="0.01" required placeholder="e.g. 1.75"></label>
-            <label>Remaining units<input id="remaining-units" type="number" min="0.25" step="0.25" required placeholder="e.g. 24"></label>
-            <button class="button button-dark" type="submit">Calculate required average</button>
+            <label id="custom-units-field" hidden>Remaining units<input id="custom-units" type="number" min="0.25" step="0.25" placeholder="e.g. 24"></label>
+            <label>Remaining units<input id="remaining-units" type="number" readonly placeholder="No planned units" aria-live="polite"></label>
           </form>
-          <p id="target-result" class="result-box" aria-live="polite">Enter a target and remaining units.</p>
+          <p id="target-result" class="result-box" aria-live="polite">Choose a target GWA to see the average needed.</p>
           <p class="policy-note">Each school sets its own honors and academic standing rules.</p>
         </section>
 
         <section class="tool-panel scenario-panel" aria-labelledby="scenario-title">
           <h2 id="scenario-title">What-if estimate</h2>
-          <label>Projected subject<select id="scenario-course"><option value="">Choose a projected subject</option></select></label>
-          <label class="scenario-grade-label">Possible grade<input id="scenario-grade" type="number" min="1" max="5" step="0.25" placeholder="Enter a grade" disabled></label>
-          <p id="scenario-result" class="result-box" aria-live="polite">Add a projected subject to preview a change.</p>
+          <p class="tool-copy">Try grades without changing your record. Apply them only when you want to update the plan.</p>
+          <label>Semester<select id="scenario-period"></select></label>
+          <div id="scenario-subjects" class="scenario-subjects"></div>
+          <p id="scenario-result" class="result-box" aria-live="polite">Add planned or projected subjects to start a what-if estimate.</p>
+          <button id="apply-scenario" class="button button-dark" type="button" disabled>Apply estimates to plan</button>
         </section>
 
         <section class="tool-panel chart-panel" aria-labelledby="chart-title">

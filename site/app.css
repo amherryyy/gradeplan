@@ -64,6 +64,7 @@ input[type="checkbox"] { width:17px; height:17px; min-height:17px; accent-color:
 .status { flex:none; display:inline-block; max-width:150px; padding:3px 6px; font-size:10px; line-height:1.3; }
 .status-completed { color:#294c35; background:#e2eee5; }
 .status-projected { color:#55420b; background:#f2edcf; }
+.status-planned,.status-alternative { color:#314c59; background:#e5eef1; }
 .status-incomplete,.status-special { color:#652b20; background:#f3e3dd; }
 .subject-facts { min-width:0; margin:0; display:flex; align-items:baseline; }
 .subject-facts div { min-width:0; display:flex; align-items:baseline; gap:5px; }
@@ -98,8 +99,15 @@ input[type="checkbox"] { width:17px; height:17px; min-height:17px; accent-color:
 .stack-form { display:grid; gap:9px; margin-top:11px; }
 .stack-form .button { min-height:37px; margin-top:2px; }
 .result-box { margin:9px 0 0; padding:9px 10px; border-left:2px solid var(--accent); background:#e7eef0; color:#30454f; font-size:10px; font-variant-numeric:tabular-nums; }
+.field-note { margin:0; color:var(--muted); font-size:10px; line-height:1.4; }
 .scenario-panel label { margin-top:9px; }
-.scenario-grade-label { max-width:170px; }
+.scenario-subjects { display:grid; gap:5px; margin-top:9px; }
+.scenario-panel .scenario-subject { display:grid; grid-template-columns:minmax(0,1fr) minmax(88px,108px); align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--line); color:var(--ink); }
+.scenario-subject span { min-width:0; display:grid; gap:2px; }
+.scenario-subject strong { font:600 11px var(--mono); }
+.scenario-subject small { color:var(--muted); font-size:9px; line-height:1.3; }
+.scenario-subject input { font-variant-numeric:tabular-nums; }
+.scenario-panel > .button { width:100%; margin-top:9px; }
 .performance-chart { margin-top:12px; }
 .chart-grid { min-height:133px; display:flex; align-items:stretch; gap:7px; padding:0 0 5px; border-bottom:1px solid var(--line); }
 .chart-col { min-width:0; flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; }
