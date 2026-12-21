@@ -20,6 +20,7 @@ export const sampleCourses = [
   { id: "g-4", code: "PE 101", name: "Movement Competency Training", units: 2, term: "1st semester", year: "2026–27", level: "1", status: "completed", grade: 1, excluded: true, repeatGroup: "", date: "2026-10-18" },
   { id: "g-5", code: "CS 121", name: "Programming Fundamentals", units: 4, term: "2nd semester", year: "2026–27", level: "1", status: "projected", grade: 1.5, excluded: false, repeatGroup: "", date: "2027-03-01" },
   { id: "g-6", code: "IT 120", name: "Discrete Structures", units: 3, term: "2nd semester", year: "2026–27", level: "1", status: "projected", grade: 2, excluded: false, repeatGroup: "", date: "2027-03-01" },
+  { id: "g-7", code: "CS 122", name: "Data Management Fundamentals", units: 3, term: "2nd semester", year: "2026–27", level: "1", status: "planned", grade: null, excluded: false, repeatGroup: "", date: "" },
 ];
 
 export function validateScale(scale) {
@@ -49,6 +50,7 @@ export function validateCourse(course, scale) {
   if (c.date && (!/^\d{4}-\d{2}-\d{2}$/.test(c.date) || Number.isNaN(parsedDate.valueOf()) || parsedDate.toISOString().slice(0, 10) !== c.date)) throw new Error("Course dates must use YYYY-MM-DD.");
   if (!Number.isFinite(c.units) || c.units <= 0 || c.units > 30) throw new Error("Course units must be greater than 0 and no more than 30.");
   if (!["completed", "projected", "planned", "alternative", "incomplete", ...TRANSCRIPT_MARKS].includes(c.status)) throw new Error("Choose a supported course status.");
+  if (c.status === "alternative" && !c.choiceGroup) throw new Error("Add a group label for alternative subjects so only the selected option counts.");
   if (c.status === "incomplete") c.grade = null;
   else if (["planned", "alternative"].includes(c.status) && (c.grade === null || c.grade === undefined || c.grade === "")) c.grade = null;
   else if (TRANSCRIPT_MARKS.includes(c.status) && (c.grade === null || c.grade === undefined || c.grade === "")) c.grade = null;
@@ -247,6 +249,7 @@ let state = { settings: { ...DEFAULT_SETTINGS, scale: { ...DEFAULT_SETTINGS.scal
 let scenario = { period: "", grades: new Map() };
 let isExample = true;
 let courseFormStatus = "completed";
+let editingCourseId = "";
 let importDraft = [];
 let importSourceUrls = [];
 let selectedSmartFiles = [];
@@ -261,6 +264,10 @@ const fmt = (value, digits = Number(state.settings.precision || 2)) => {
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const options = () => ({ repeatPolicy: state.settings.repeatPolicy, direction: state.settings.scale.direction });
 const setNotice = (message, type = "ok") => { const el = $("#notice"); el.textContent = message; el.className = `notice ${type}`; el.hidden = !message; };
+function announceChange(message, saved) {
+  if (saved === null) return;
+  setNotice(`${message}${saved ? " Saved in this browser." : " This change is in this tab only; export a backup or turn on browser saving in Settings to keep it."}`);
+}
 
 function displayCourses() {
   const filterYear = $("#year-filter").value;
@@ -292,7 +299,48 @@ function updateCourseFormStatus() {
   grade.disabled = noGrade;
   grade.required = status === "completed" || status === "projected";
   $("#alternative-group-field").hidden = status !== "alternative";
+  $("#alternative-group-field input").required = status === "alternative";
   $("#course-grade-label").textContent = status === "projected" ? "Estimated Grade" : special ? "Final Grade (optional)" : "Final Grade";
+}
+
+function updateEditGradeStatus() {
+  const status = $("#edit-subject-status").value, grade = $("#edit-subject-grade");
+  const noGrade = status === "planned" || status === "alternative" || status === "incomplete";
+  if (noGrade) grade.value = "";
+  grade.disabled = noGrade;
+  grade.required = status === "completed" || status === "projected";
+  grade.min = state.settings.scale.min; grade.max = state.settings.scale.max; grade.step = state.settings.scale.step;
+  $("#edit-subject-grade-label").textContent = status === "projected" ? "Estimated Grade" : "Final Grade";
+  $("#edit-choice-group-field").hidden = status !== "alternative";
+  $("#edit-choice-group-field input").required = status === "alternative";
+}
+
+function openCourseEditor(id) {
+  const course = state.courses.find(item => item.id === id);
+  if (!course) return;
+  editingCourseId = id;
+  const form = $("#edit-subject-form");
+  for (const key of ["code", "name", "units", "year", "level", "term", "status", "repeatGroup", "choiceGroup"]) form.elements.namedItem(key).value = course[key] ?? "";
+  form.elements.namedItem("grade").value = course.grade ?? "";
+  $("#edit-subject-error").hidden = true;
+  updateEditGradeStatus();
+  $("#edit-subject-dialog").showModal();
+  form.elements.namedItem("code").focus();
+}
+
+function saveEditedCourse(event) {
+  event.preventDefault();
+  const index = state.courses.findIndex(course => course.id === editingCourseId);
+  if (index < 0) { $("#edit-subject-dialog").close(); return; }
+  const source = state.courses[index], data = Object.fromEntries(new FormData(event.currentTarget).entries());
+  try {
+    const course = validateCourse({ ...source, ...data, units: Number(data.units), grade: data.grade === "" ? null : Number(data.grade), excluded: source.excluded, choiceSelected: source.choiceSelected }, state.settings.scale);
+    state.courses[index] = course; isExample = false;
+    const saved = saveIfEnabled(); $("#edit-subject-dialog").close(); render(); announceChange(`${course.code} details updated.`, saved);
+  } catch (error) {
+    const output = $("#edit-subject-error"); output.textContent = error.message; output.hidden = false;
+    $("#edit-subject-form").querySelector(":invalid")?.focus();
+  }
 }
 
 function render() {
@@ -333,7 +381,7 @@ function render() {
     const projected = c.status === "projected";
     const special = TRANSCRIPT_MARKS.includes(c.status);
     const editable = c.status === "completed" || projected || c.status === "planned" || c.status === "alternative" || special;
-    const gradeLabel = projected ? "Estimated Grade" : special ? "Final Grade (optional)" : "Final Grade";
+    const gradeLabel = projected || c.status === "planned" || c.status === "alternative" ? "Estimated Grade" : special ? "Final Grade (optional)" : "Final Grade";
     const specialStatus = special ? `status-special` : `status-${c.status}`;
     return `<article class="subject-row ${c.excluded ? "is-excluded" : ""}" role="listitem">
       <div class="subject-heading">
@@ -343,10 +391,10 @@ function render() {
       <dl class="subject-facts"><div><dt>Units</dt><dd>${c.units}</dd></div></dl>
       ${c.repeatGroup ? `<p class="repeat-group">Repeat group: ${escapeHtml(c.repeatGroup)}</p>` : ""}
       <div class="subject-controls">
-        <label class="grade-edit-label">${gradeLabel}<span class="sr-only"> for ${escapeHtml(c.code)}</span><input data-grade="${escapeHtml(c.id)}" type="number" ${editable ? "" : "disabled"} ${projected || c.status === "completed" ? "required" : ""} min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" value="${c.grade === null || c.grade === undefined ? "" : escapeHtml(c.grade)}" placeholder="${special || c.status === "incomplete" ? "Not counted" : "Enter grade"}"></label>
+        <label class="grade-edit-label">${gradeLabel}<span class="sr-only"> for ${escapeHtml(c.code)}</span><input data-grade="${escapeHtml(c.id)}" type="number" ${editable ? "" : "disabled"} ${projected || c.status === "completed" ? "required" : ""} min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" value="${c.grade === null || c.grade === undefined ? "" : escapeHtml(c.grade)}" placeholder="${special || c.status === "incomplete" ? "Not counted" : c.status === "planned" || c.status === "alternative" ? "Enter estimate" : "Enter grade"}"></label>
         ${c.choiceGroup ? `<label class="exclude-toggle"><input type="checkbox" data-choice="${escapeHtml(c.id)}" ${c.choiceSelected ? "checked" : ""}><span>Count this NSTP option</span></label>` : ""}
         <label class="exclude-toggle"><input type="checkbox" data-exclude="${escapeHtml(c.id)}" ${c.excluded ? "checked" : ""}><span>Exclude from GWA</span></label>
-        <button class="icon-button delete-course" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code)}">Remove</button>
+        <div class="subject-actions"><button class="text-button" type="button" data-edit="${escapeHtml(c.id)}" aria-label="Edit details for ${escapeHtml(c.code)}">Edit details</button><button class="icon-button delete-course" type="button" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code)}">Remove</button></div>
       </div>
     </article>`;
     }).join("");
@@ -429,8 +477,10 @@ function renderTarget() {
   calculateTarget();
 }
 function calculateTarget() {
-  const output = $("#target-result"), target = Number($("#target-value").value);
-  if (!Number.isFinite(target)) { output.textContent = "Choose a target GWA to see the average needed."; return; }
+  const output = $("#target-result"), rawTarget = $("#target-value").value.trim();
+  if (!rawTarget) { output.textContent = "Choose a target GWA to see the average needed."; return; }
+  const target = Number(rawTarget);
+  if (!Number.isFinite(target)) { output.textContent = "Enter a valid target GWA."; return; }
   const scope = targetScope();
   const result = scope.planned.length ? requiredAverageForPlan(scope.courses, target, scope.planned, options(), state.settings.scale) : { value: null, reason: "No included planned units are available for this target. Add or import future subjects, or enter custom units." };
   if (result.value === null) { output.textContent = result.reason; return; }
@@ -490,14 +540,14 @@ function populateSettings() {
 
 function saveIfEnabled() {
   try {
-    if (state.settings.persist) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    else localStorage.removeItem(STORAGE_KEY);
+    if (state.settings.persist) { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
+    localStorage.removeItem(STORAGE_KEY);
+    return false;
   } catch {
     state.settings.persist = false;
     if (typeof document !== "undefined") { $("#save-locally").checked = false; setNotice("Browser storage is unavailable here. Your plan remains in memory; export a backup to keep it.", "error"); }
-    return false;
+    return null;
   }
-  return true;
 }
 
 function newId() { return globalThis.crypto?.randomUUID?.() || `course-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`; }
@@ -506,11 +556,12 @@ function addCourse(event) {
   event.preventDefault();
   try {
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
-    const course = validateCourse({ ...data, id: newId(), units: Number(data.units), grade: data.grade === "" ? null : Number(data.grade), excluded: false, repeatGroup: data.repeatGroup || "", choiceGroup: data.choiceGroup || "", choiceSelected: false, date: data.date || new Date().toISOString().slice(0, 10) }, state.settings.scale);
-    state.courses.push(course); isExample = false; event.currentTarget.reset();
+    const course = validateCourse({ ...data, id: newId(), units: Number(data.units), grade: data.grade === undefined || data.grade === "" ? null : Number(data.grade), excluded: false, repeatGroup: data.repeatGroup || "", choiceGroup: data.choiceGroup || "", choiceSelected: false, date: data.date || new Date().toISOString().slice(0, 10) }, state.settings.scale);
+    const replacedExample = isExample;
+    state.courses = replacedExample ? [course] : [...state.courses, course]; isExample = false; event.currentTarget.reset();
     for (const field of ["year", "level", "term"]) event.currentTarget.elements.namedItem(field).value = data[field];
     $("#course-status").value = "completed"; $("#course-grade").value = String(state.settings.scale.min); updateCourseFormStatus(); const saved = saveIfEnabled(); render();
-    if (saved) setNotice(`${course.code} added to your plan.`);
+    announceChange(`${course.code} added to your plan.${replacedExample ? " The example rows were replaced." : ""}`, saved);
     $("#course-form [name=code]").focus();
   } catch (error) { setNotice(error.message, "error"); }
 }
@@ -528,7 +579,7 @@ async function importFile(file) {
     if (file.name.toLowerCase().endsWith(".csv")) imported = { settings: state.settings, courses: parseCSV(text, state.settings.scale) };
     else imported = parseJSONBackup(text);
     if (!confirm(`Replace the current plan with ${imported.courses.length} imported course${imported.courses.length === 1 ? "" : "s"}?`)) return;
-    state = imported; isExample = false; populateSettings(); const saved = saveIfEnabled(); render(); if (saved) setNotice(`Imported ${state.courses.length} courses from ${file.name}.`); $("#smart-import-dialog")?.close();
+    state = imported; isExample = false; populateSettings(); const saved = saveIfEnabled(); render(); announceChange(`Imported ${state.courses.length} subjects from ${file.name}.`, saved); $("#smart-import-dialog")?.close();
   } catch (error) { setNotice(`Import failed: ${error.message}`, "error"); }
   finally { $("#import-file").value = ""; }
 }
@@ -752,8 +803,9 @@ function confirmSmartImport() {
       setSmartProgress("Subject " + (row.code || index + 1) + ": " + error.message, true); field?.focus(); return;
     }
   }
-  state.courses.push(...imported); isExample = false; const saved = saveIfEnabled(); render(); $("#smart-import-dialog").close(); importDraft = [];
-  setNotice(`Added ${imported.length} subject${imported.length === 1 ? "" : "s"} from Smart Import${saved ? ". Your plan is saved on this device." : ". Turn on device saving in Settings if you want to keep this plan after closing the browser."}`);
+  const replacedExample = isExample;
+  state.courses = replacedExample ? imported : [...state.courses, ...imported]; isExample = false; const saved = saveIfEnabled(); render(); $("#smart-import-dialog").close(); importDraft = [];
+  announceChange(`${replacedExample ? "Replaced the example with" : "Added"} ${imported.length} subject${imported.length === 1 ? "" : "s"} from Smart Import.`, saved);
 }
 function wireSmartImport() {
   $("#open-import").addEventListener("click", () => { clearImportSourcePreviews(); clearSmartFiles(); $("#portal-text").value = ""; $("#import-review").hidden = true; setSmartProgress("Choose a file or paste grade rows to get started."); $("#smart-import-dialog").showModal(); });
@@ -834,7 +886,7 @@ function wire() {
         const updated = editNumericGrade(course, event.target.value, state.settings.scale);
         course.grade = updated.grade; course.status = updated.status; isExample = false;
         const saved = saveIfEnabled(); render();
-        if (saved) setNotice(`${course.status === "projected" ? "Estimated" : "Final"} grade saved for ${course.code}.`);
+        announceChange(`${course.status === "projected" ? "Estimated" : "Final"} grade updated for ${course.code}.`, saved);
       } catch (error) {
         event.target.value = course.grade === null || course.grade === undefined ? "" : course.grade;
         setNotice(error.message, "error");
@@ -847,15 +899,26 @@ function wire() {
       if (!chosen) return;
       for (const course of state.courses) if (course.choiceGroup === chosen.choiceGroup) course.choiceSelected = course.id === choiceId && event.target.checked;
       isExample = false; const saved = saveIfEnabled(); render();
-      if (saved) setNotice(event.target.checked ? `${chosen.code} selected for remaining-unit calculations.` : `${chosen.code} removed from remaining-unit calculations.`);
+      announceChange(event.target.checked ? `${chosen.code} selected for remaining-unit calculations.` : `${chosen.code} removed from remaining-unit calculations.`, saved);
       return;
     }
     const id = event.target.dataset.exclude;
     if (!id) return;
     const course = state.courses.find(c => c.id === id);
-    if (course) { course.excluded = event.target.checked; isExample = false; const saved = saveIfEnabled(); render(); if (saved) setNotice(`${course.code} ${course.excluded ? "excluded from" : "included in"} GWA calculations.`); }
+    if (course) { course.excluded = event.target.checked; isExample = false; const saved = saveIfEnabled(); render(); announceChange(`${course.code} ${course.excluded ? "excluded from" : "included in"} GWA calculations.`, saved); }
   });
-  $("#course-rows").addEventListener("click", event => { const id = event.target.dataset.delete; if (!id) return; const course = state.courses.find(c => c.id === id); if (course && confirm(`Remove ${course.code} from this plan?`)) { state.courses = state.courses.filter(c => c.id !== id); isExample = false; const saved = saveIfEnabled(); render(); if (saved) setNotice(`${course.code} removed.`); } });
+  $("#course-rows").addEventListener("click", event => {
+    const editId = event.target.closest("[data-edit]")?.dataset.edit;
+    if (editId) { openCourseEditor(editId); return; }
+    const id = event.target.closest("[data-delete]")?.dataset.delete;
+    if (!id) return;
+    const course = state.courses.find(c => c.id === id);
+    if (course && confirm(`Remove ${course.code} from this plan?`)) { state.courses = state.courses.filter(c => c.id !== id); isExample = false; const saved = saveIfEnabled(); render(); announceChange(`${course.code} removed.`, saved); }
+  });
+  $("#edit-subject-status").addEventListener("change", updateEditGradeStatus);
+  $("#edit-subject-form").addEventListener("submit", saveEditedCourse);
+  $("#close-edit-subject").addEventListener("click", () => $("#edit-subject-dialog").close());
+  $("#cancel-edit-subject").addEventListener("click", () => $("#edit-subject-dialog").close());
   $("#settings-form").addEventListener("submit", event => {
     event.preventDefault();
     try {
@@ -865,10 +928,15 @@ function wire() {
       const precision = Number($("#rounding-precision").value), rounding = $("#rounding-mode").value;
       if (![2, 3, 4].includes(precision) || !["nearest", "truncate"].includes(rounding)) throw new Error("Choose a supported display precision and rounding rule.");
       for (const course of state.courses) validateCourse(course, scale);
-      state.settings = { ...state.settings, scale, repeatPolicy: policy, precision, rounding }; const saved = saveIfEnabled(); render(); if (saved) setNotice("Scale and calculation policy updated.");
+      state.settings = { ...state.settings, scale, repeatPolicy: policy, precision, rounding }; const saved = saveIfEnabled(); render(); announceChange("Scale and calculation policy updated.", saved);
     } catch (error) { setNotice(error.message, "error"); }
   });
-  $("#save-locally").addEventListener("change", event => { state.settings.persist = event.target.checked; const saved = saveIfEnabled(); if (saved) setNotice(state.settings.persist ? "This plan will be stored in this browser on this device." : "Browser storage is off; this plan exists only in this tab unless exported."); });
+  $("#save-locally").addEventListener("change", event => {
+    state.settings.persist = event.target.checked;
+    const saved = saveIfEnabled();
+    if (saved === null) return;
+    setNotice(saved ? "This plan will be stored in this browser on this device." : "Browser saving is off. This plan stays in this tab; export a backup to keep it.");
+  });
   $("#target-form").addEventListener("submit", event => { event.preventDefault(); calculateTarget(); });
   $("#target-mode").addEventListener("change", renderTarget);
   $("#target-period").addEventListener("change", renderTarget);
@@ -891,14 +959,14 @@ function wire() {
       });
       state.courses = next; isExample = false;
       const saved = saveIfEnabled(); scenario.grades.clear(); render();
-      setNotice(`Applied ${updates.length} estimate${updates.length === 1 ? "" : "s"} to your plan${saved ? ". Saved on this device." : ". Export a backup to keep this plan."}`);
+      announceChange(`Applied ${updates.length} estimate${updates.length === 1 ? "" : "s"} to your plan.`, saved);
     } catch (error) { setNotice(error.message, "error"); }
   });
-  $("#export-json").addEventListener("click", () => download("gradeplan-backup.json", exportBackup(state.settings, state.courses), "application/json"));
-  $("#export-csv").addEventListener("click", () => download("gradeplan-courses.csv", serializeCSV(state.courses), "text/csv;charset=utf-8"));
+  $("#export-json").addEventListener("click", () => { download("gradeplan-backup.json", exportBackup(state.settings, state.courses), "application/json"); setNotice("JSON backup download started. It includes your subjects and calculation settings."); });
+  $("#export-csv").addEventListener("click", () => { download("gradeplan-courses.csv", serializeCSV(state.courses), "text/csv;charset=utf-8"); setNotice("CSV download started. It includes your subject rows and grade statuses."); });
   $("#import-file").addEventListener("change", event => importFile(event.target.files?.[0]));
-  $("#start-blank").addEventListener("click", () => { if (confirm("Clear the example rows and start a blank plan?")) { state.courses = []; isExample = false; const saved = saveIfEnabled(); render(); if (saved) setNotice("Blank plan ready. Add your first course."); } });
-  $("#reset-demo").addEventListener("click", () => { if (confirm("Replace this plan with the included example?")) { state = { settings: { ...DEFAULT_SETTINGS, scale: { ...DEFAULT_SETTINGS.scale } }, courses: structuredClone(sampleCourses) }; isExample = true; populateSettings(); const saved = saveIfEnabled(); render(); if (saved) setNotice("Example plan restored."); } });
+  $("#start-blank").addEventListener("click", () => { if (confirm("Clear the example rows and start a blank plan?")) { state.courses = []; isExample = false; const saved = saveIfEnabled(); render(); announceChange("Blank plan ready. Add a subject or import records.", saved); } });
+  $("#reset-demo").addEventListener("click", () => { if (confirm("Replace this plan with the included example?")) { state = { settings: { ...DEFAULT_SETTINGS, scale: { ...DEFAULT_SETTINGS.scale } }, courses: structuredClone(sampleCourses) }; isExample = true; populateSettings(); const saved = saveIfEnabled(); render(); announceChange("Example plan restored.", saved); } });
 }
 
 function init() {
