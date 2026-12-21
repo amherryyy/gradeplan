@@ -1,0 +1,20 @@
+{
+  "description": "Fictional SIAS-style curriculum grid. Contains no student record or source names.",
+  "curriculumLabel": "Sample Curriculum 2019-2020",
+  "columns": { "code": 34, "name": 220, "units": 437, "grade": 491, "remark": 553, "take": 635 },
+  "sections": [
+    { "label": "1st Year, 1st Semester", "completed": 8, "alternative": 2 },
+    { "label": "1st Year, 2nd Semester", "completed": 8, "alternative": 2 },
+    { "label": "2nd Year, 1st Semester", "completed": 8, "future": 0 },
+    { "label": "2nd Year, 2nd Semester", "completed": 7, "future": 0 },
+    { "label": "3rd Year, 1st Semester", "completed": 6, "future": 0 },
+    { "label": "3rd Year, 2nd Semester", "completed": 0, "future": 6 },
+    { "label": "3rd Year, Summer/Mid-Yr", "completed": 0, "future": 1 },
+    { "label": "4th Year, 1st Semester", "completed": 0, "future": 6 },
+    { "label": "4th Year, 2nd Semester", "completed": 0, "future": 1 }
+  ],
+  "units": "3.0",
+  "completedGrade": "1.25",
+  "historicalTakeGrade": "4.00",
+  "historicalTakeTerm": "(24-1)"
+}

@@ -1,8 +1,9 @@
 ﻿const HEADER_ALIASES = {
   code: ["code", "course code", "course no", "course number", "subject code", "subject no", "subject number", "course"],
-  name: ["subject", "subject name", "description", "subject description", "course description", "course title", "course name", "subject title", "descriptive title"],
+  name: ["name", "subject", "subject name", "description", "subject description", "course description", "course title", "course name", "subject title", "descriptive title"],
   units: ["units", "unit", "credit", "credits", "credit units", "total units", "total credits", "unit(s)", "credit hour", "credit hours"],
-  grade: ["final grade", "final rating", "final grade/mark", "grade", "final mark", "mark", "rating", "remarks", "grade/mark"],
+  grade: ["final grade", "final rating", "final grade/mark", "grade", "final mark", "mark", "rating", "grade/mark"],
+  remark: ["remark", "remarks"],
   term: ["semester", "sem", "term", "semester term", "sem term", "academic term", "period"],
   year: ["school year", "academic year", "s y", "sy", "ay", "schoolyear"],
   level: ["year level", "yearlevel", "level", "year"],
@@ -57,25 +58,26 @@ function findHeader(cells) {
 function contextualValue(text, field) {
   const source = String(text);
   if (field === "year") {
-    const match = source.match(/\b(?:school\s*year|academic\s*year|sy|ay)\s*[:#-]?\s*((?:19|20)\d{2}\s*[-/–]\s*(?:(?:19|20)\d{2}|\d{2,4}))\b/i)
-      || source.match(/\b((?:19|20)\d{2}\s*[-/–]\s*(?:(?:19|20)\d{2}|\d{2,4}))\b/);
+    const match = source.match(/\b(?:school\s*year|academic\s*year|sy|ay)\s*[:#-]?\s*((?:19|20)\d{2}\s*[-/–]\s*(?:(?:19|20)\d{2}|\d{2,4}))\b/i);
     return match ? clean(match[1]).replace(/\s*[-/–]\s*/g, "-") : "";
   }
   if (field === "term") {
-    const match = source.match(/\b(1st|first|2nd|second|3rd|third|summer|midyear)\s*(?:semester|sem|term)?\b/i)
-      || source.match(/\b(semester|term)\s*[:#-]?\s*(1st|first|2nd|second|3rd|third|summer|midyear)\b/i);
+    const match = source.match(/\b(summer(?:\s*\/\s*mid[- ]?yr|\s+mid[- ]?year)?|mid[- ]?year)\b/i)
+      || source.match(/\b(1st|first|2nd|second|3rd|third)\s*(?:semester|sem|term)\b/i)
+      || source.match(/\b(?:semester|sem|term)\s*[:#-]?\s*(1st|first|2nd|second|3rd|third)\b/i);
     if (!match) return "";
-    const value = (match[2] || match[1]).toLowerCase();
+    const value = match[1].toLowerCase();
     if (value.includes("summer") || value.includes("midyear")) return "summer term";
     if (value.startsWith("1") || value === "first") return "1st semester";
     if (value.startsWith("2") || value === "second") return "2nd semester";
     return "3rd semester";
   }
   if (field === "level") {
-    const match = source.match(/\b(?:year\s*level|year|level)\s*[:#-]?\s*(first|second|third|fourth|fifth|sixth|[1-6])(?:st|nd|rd|th)?\b/i);
+    const match = source.match(/\b(first|second|third|fourth|fifth|sixth|[1-6](?:st|nd|rd|th)?)\s+year\b/i)
+      || source.match(/\b(?:year\s*level|year|level)\s*[:#-]?\s*(first|second|third|fourth|fifth|sixth|[1-6])(?:st|nd|rd|th)?\b/i);
     if (!match) return "";
     const value = match[1].toLowerCase();
-    return ({ first: "1", second: "2", third: "3", fourth: "4", fifth: "5", sixth: "6" })[value] || value;
+    return ({ first: "1", second: "2", third: "3", fourth: "4", fifth: "5", sixth: "6" })[value] || value.replace(/(\d)(?:st|nd|rd|th)$/i, "$1");
   }
   return "";
 }
@@ -86,7 +88,7 @@ function numericValue(value) {
 function updateSectionContext(context, line) {
   const year = contextualValue(line, "year"), term = contextualValue(line, "term"), level = contextualValue(line, "level");
   if (year && /(?:school|academic)\s*year|\b(?:sy|ay)\b/i.test(line)) context.year = year;
-  if (term && /\b(?:semester|sem|term)\b/i.test(line)) context.term = term;
+  if (term && /\b(?:semester|sem|term|summer|mid[- ]?yr|mid[- ]?year)\b/i.test(line)) context.term = term;
   if (level && /\b(?:year|level)\b/i.test(line)) context.level = level;
   return context;
 }
@@ -102,7 +104,9 @@ function candidateFromFields(fields, { confidence, source, method = "text" }) {
   const grade = MARKS.has(status) || status === "incomplete" ? null : gradeValue;
   return {
     id: "", code, name, units: unitsValue ?? "", year: clean(fields.year), level: clean(fields.level), term: clean(fields.term),
-    status, grade, excluded: false, repeatGroup: "", date: "", confidence: Math.max(0, Math.min(100, Math.round(confidence))), source, method,
+    status, grade, category: fields.category || (gradeValue !== null || mark ? "completed" : ""), remark: clean(fields.remark),
+    fieldConfidence: fields.fieldConfidence || {}, fieldAlternatives: fields.fieldAlternatives || {}, ocrGeometry: fields.ocrGeometry || null,
+    excluded: false, repeatGroup: "", date: "", confidence: Math.max(0, Math.min(100, Math.round(confidence))), source, method,
   };
 }
 function rowHasCourseSignal(fields, line) {
@@ -166,6 +170,132 @@ export function analyzeAcademicText(text, { source = "Pasted text", confidence =
     const fields = looseFields(line, fallbackContext);
     if (!fields || !rowHasCourseSignal(fields, line)) continue;
     candidates.push(candidateFromFields(fields, { confidence: confidence * 0.62, source, method }));
+  }
+  return dedupeCandidates(candidates);
+}
+
+function flexibleSubjectCode(value) {
+  const code = clean(value).toUpperCase();
+  const parts = code.split(/\s+/);
+  return code.length >= 2 && code.length <= 28 && parts.length <= 4 && /^[A-Z][A-Z0-9_/-]*$/.test(code.replace(/\s+/g, ""))
+    && /^[A-Z][A-Z0-9_/-]{0,11}$/.test(parts[0]) && parts.slice(1).every(part => /^[A-Z0-9][A-Z0-9_/-]{0,11}$/.test(part));
+}
+
+function ocrWord(raw) {
+  const box = raw?.bbox || raw?.box || {};
+  const x0 = Number(box.x0 ?? box.left), y0 = Number(box.y0 ?? box.top), x1 = Number(box.x1 ?? box.right), y1 = Number(box.y1 ?? box.bottom);
+  const text = clean(raw?.text || raw?.word);
+  if (!text || ![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) return null;
+  const confidence = Number(raw.confidence);
+  return { text, x0, y0, x1, y1, centerX: (x0 + x1) / 2, centerY: (y0 + y1) / 2, confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(100, confidence)) : null };
+}
+
+function ocrLines(rawWords) {
+  const words = (rawWords || []).map(ocrWord).filter(Boolean).sort((a, b) => a.centerY - b.centerY || a.centerX - b.centerX);
+  if (!words.length) return [];
+  const heights = words.map(word => word.y1 - word.y0).sort((a, b) => a - b);
+  const tolerance = Math.max(3, heights[Math.floor(heights.length / 2)] * 0.68);
+  const lines = [];
+  for (const word of words) {
+    let best = null, distance = Infinity;
+    for (const line of lines) {
+      const delta = Math.abs(line.centerY - word.centerY);
+      if (delta <= tolerance && delta < distance) { best = line; distance = delta; }
+    }
+    if (!best) lines.push({ centerY: word.centerY, words: [word] });
+    else { best.words.push(word); best.centerY = best.words.reduce((sum, item) => sum + item.centerY, 0) / best.words.length; }
+  }
+  return lines.sort((a, b) => a.centerY - b.centerY).map(line => ({ ...line, words: line.words.sort((a, b) => a.centerX - b.centerX), text: line.words.map(word => word.text).join(" ") }));
+}
+
+function ocrHeader(words) {
+  const fieldPositions = new Map();
+  words.forEach(word => { const field = fieldForHeader(word.text); if (field && !fieldPositions.has(field)) fieldPositions.set(field, word.x0); });
+  if (!fieldPositions.has("code") || !fieldPositions.has("name") || !fieldPositions.has("units") || !fieldPositions.has("grade")) return null;
+  const columns = [...fieldPositions].map(([field, x]) => ({ field, x }));
+  const take = words.find(word => /^take$/i.test(word.text));
+  if (take) columns.push({ field: "take", x: take.x0 });
+  columns.sort((a, b) => a.x - b.x);
+  const ranges = new Map();
+  columns.forEach((column, index) => {
+    const left = index === 0 ? -Infinity : column.x - 8;
+    const right = index === columns.length - 1 ? Infinity : columns[index + 1].x - 8;
+    ranges.set(column.field, { left, right });
+  });
+  return ranges;
+}
+
+function wordsInRange(words, range) {
+  return range ? words.filter(word => word.centerX >= range.left && word.centerX < range.right) : [];
+}
+function textInRange(words, range) { return wordsInRange(words, range).map(word => word.text).join(" ").trim(); }
+function meanConfidence(words, fallback) {
+  const values = words.map(word => word.confidence).filter(Number.isFinite);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : fallback;
+}
+function wordBounds(words) {
+  if (!words.length) return null;
+  return {
+    x0: Math.min(...words.map(word => word.x0)), y0: Math.min(...words.map(word => word.y0)),
+    x1: Math.max(...words.map(word => word.x1)), y1: Math.max(...words.map(word => word.y1)),
+  };
+}
+function isAlternativeTrack(code) { return /^(?:ROTC|LTS)(?:\s|$)/i.test(clean(code)); }
+
+/** Parse table-shaped OCR using word coordinates so historical Take columns cannot become grades. */
+export function analyzeOcrWords(rawWords, { source = "Photo", confidence = 55 } = {}) {
+  const lines = ocrLines(rawWords);
+  let header = null;
+  const section = { year: "", level: "", term: "" };
+  const candidates = [];
+  for (const line of lines) {
+    const foundHeader = ocrHeader(line.words);
+    if (foundHeader) { header = foundHeader; continue; }
+    updateSectionContext(section, line.text);
+    if (!header || !section.level || !section.term) continue;
+    const codeWords = wordsInRange(line.words, header.get("code"));
+    const nameWords = wordsInRange(line.words, header.get("name"));
+    const unitWords = wordsInRange(line.words, header.get("units"));
+    const gradeWords = wordsInRange(line.words, header.get("grade"));
+    const remarkWords = wordsInRange(line.words, header.get("remark"));
+    const code = codeWords.map(word => word.text).join(" ").trim();
+    const name = nameWords.map(word => word.text).join(" ").trim();
+    const unitReading = textInRange(line.words, header.get("units"));
+    const grade = textInRange(line.words, header.get("grade"));
+    // A transcript row can still be reviewed when OCR missed or mangled its code or units.
+    // Do not throw away the name/grade evidence just because one cell needs correction.
+    if (/^(?:[1-6](?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth)\s+year\b/i.test(line.text)) continue;
+    const hasRowEvidence = Boolean(codeWords.length && (nameWords.length || unitWords.length || gradeWords.length || remarkWords.length)
+      || nameWords.length && (unitWords.length || gradeWords.length || remarkWords.length));
+    if (!hasRowEvidence) continue;
+    const unitsNumber = unitWords.length === 1 ? numericValue(unitReading) : null;
+    const units = unitsNumber !== null && unitsNumber >= 0.25 && unitsNumber <= 30 ? String(unitsNumber) : "";
+    const fractionalUnitReading = unitsNumber !== null && !Number.isInteger(unitsNumber);
+    const gradeNumber = numericValue(grade);
+    const category = gradeNumber !== null || MARKS.has(clean(grade).toUpperCase()) ? "completed" : isAlternativeTrack(code) ? "alternative" : "future";
+    const fieldConfidence = {
+      code: Math.min(meanConfidence(codeWords, confidence), flexibleSubjectCode(code) ? 100 : 54),
+      name: meanConfidence(nameWords, confidence),
+      // Fractional units are valid, but commonly confused with decimal punctuation in
+      // low-resolution records. Keep the OCR value and ask the student to check it.
+      units: units ? Math.min(meanConfidence(unitWords, confidence), fractionalUnitReading ? 65 : 100) : Math.min(meanConfidence(unitWords, confidence), 54),
+      grade: gradeWords.length ? meanConfidence(gradeWords, confidence) : confidence,
+    };
+    const rowConfidence = [fieldConfidence.code, fieldConfidence.name, fieldConfidence.units, ...(gradeWords.length ? [fieldConfidence.grade] : [])].reduce((sum, value, _, values) => sum + value / values.length, 0);
+    const rowBounds = wordBounds(line.words);
+    const region = field => {
+      const range = header.get(field);
+      if (!range || !rowBounds) return null;
+      return {
+        x0: Number.isFinite(range.left) ? Math.max(0, range.left) : 0,
+        x1: Number.isFinite(range.right) ? range.right : Math.max(...line.words.map(word => word.x1)),
+        y0: rowBounds.y0, y1: rowBounds.y1,
+      };
+    };
+    candidates.push(candidateFromFields({
+      ...section, code, name, units, grade, category, remark: textInRange(line.words, header.get("remark")), fieldConfidence,
+      ocrGeometry: { row: rowBounds, code: region("code"), units: region("units") },
+    }, { confidence: rowConfidence, source, method: "ocr" }));
   }
   return dedupeCandidates(candidates);
 }

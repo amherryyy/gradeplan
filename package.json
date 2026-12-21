@@ -5,7 +5,7 @@
   "description": "Private, offline-capable GWA and academic grade planner for Filipino college students.",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "node --test tests/gradeplan.test.mjs tests/smart-import.test.mjs tests/pages.test.mjs",
+    "test": "node --test tests/gradeplan.test.mjs tests/smart-import.test.mjs tests/sias-import.test.mjs tests/pages.test.mjs",
     "prepare:static": "node scripts/prepare-static.mjs"
   },
   "engines": {

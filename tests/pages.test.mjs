@@ -37,6 +37,18 @@ test("runtime processing is local while OCR and PDF packages are pinned build-on
   const html = readFileSync(path.join(site, "index.html"), "utf8");
   assert.match(html, /id="smart-import-dialog"/);
   assert.match(html, /capture="environment"/);
+  const runtime = readFileSync(path.join(site, "smart-import-runtime.js"), "utf8");
+  assert.match(runtime, /recognize\(canvas,\s*\{\},\s*\{\s*text:\s*true,\s*blocks:\s*true\s*\}\)/,
+    "Tesseract must return positioned word data for table reconstruction");
+  assert.match(runtime, /result\.data\.words/);
+  assert.match(runtime, /tessedit_pageseg_mode:\s*"11"/);
+  assert.match(runtime, /retryUncertainFields\(canvas, worker, positioned, onProgress\)/);
+  assert.match(runtime, /tessedit_pageseg_mode:\s*"7"/);
+  assert.match(runtime, /const factor = Math\.min\(1\.6, maxEdge \/ Math\.max\(image\.width, image\.height\)\)/,
+    "full-page OCR keeps the tested bounded scale for table-row context");
+  assert.match(runtime, /normalizeRetryValue/);
+  assert.match(runtime, /fieldAlternatives\[field\]/,
+    "selective OCR retries must remain explicit review suggestions");
 });
 test("Pages workflow pins actions and deploys only main after verification", () => {
   const workflow = readFileSync(path.join(root, ".github", "workflows", "pages.yml"), "utf8");
