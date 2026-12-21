@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 
 const root = path.resolve(import.meta.dirname, "..");
 const site = path.join(root, "site");
@@ -18,14 +19,25 @@ test("Pages entrypoint points only to local app assets and includes search metad
   }
 });
 
-test("static app has no network client or package dependencies", () => {
-  const app = readFileSync(path.join(site, "app.js"), "utf8");
-  assert.doesNotMatch(app, /\bfetch\s*\(|XMLHttpRequest|new WebSocket/);
+test("runtime processing is local while OCR and PDF packages are pinned build-only dependencies", () => {
+  for (const file of ["app.js", "smart-import.js", "smart-import-runtime.js"]) {
+    const app = readFileSync(path.join(site, file), "utf8");
+    assert.doesNotMatch(app, /\bfetch\s*\(|XMLHttpRequest|new WebSocket|https?:\/\//);
+  }
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(manifest.dependencies, undefined);
-  assert.equal(manifest.devDependencies, undefined);
+  assert.deepEqual(manifest.devDependencies, { "pdfjs-dist": "6.5.438", "tesseract.js": "7.0.0" });
+  for (const asset of ["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs", "vendor/tesseract/tesseract.esm.min.js", "vendor/tesseract/worker.min.js", "vendor/tesseract/core/tesseract-core-lstm.wasm.js", "vendor/tesseract/core/tesseract-core-lstm.wasm", "vendor/tesseract/lang/eng.traineddata"]) {
+    const full = path.join(site, asset);
+    assert.ok(existsSync(full), `self-hosted runtime includes ${asset}`);
+    assert.ok(readFileSync(full).length > 0, `${asset} is not empty`);
+  }
+  const model = readFileSync(path.join(site, "vendor/tesseract/lang/eng.traineddata"));
+  assert.equal(createHash("sha256").update(model).digest("hex"), "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2");
+  const html = readFileSync(path.join(site, "index.html"), "utf8");
+  assert.match(html, /id="smart-import-dialog"/);
+  assert.match(html, /capture="environment"/);
 });
-
 test("Pages workflow pins actions and deploys only main after verification", () => {
   const workflow = readFileSync(path.join(root, ".github", "workflows", "pages.yml"), "utf8");
   const pins = [...workflow.matchAll(/^\s+uses:\s+[^@\s]+@([a-f0-9]{40})/gm)];
@@ -35,5 +47,7 @@ test("Pages workflow pins actions and deploys only main after verification", () 
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /pages: write/);
   assert.match(workflow, /id-token: write/);
+  assert.match(workflow, /npm ci --ignore-scripts/);
+  assert.match(workflow, /npm run prepare:static/);
   assert.match(workflow, /path: site/);
 });
