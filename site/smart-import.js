@@ -1,7 +1,7 @@
 ﻿const HEADER_ALIASES = {
   code: ["code", "course code", "course no", "course number", "subject code", "subject no", "subject number", "course"],
   name: ["subject", "subject name", "description", "subject description", "course description", "course title", "course name", "subject title", "descriptive title"],
-  units: ["units", "unit", "credit", "credits", "credit units", "unit(s)", "credit hour", "credit hours"],
+  units: ["units", "unit", "credit", "credits", "credit units", "total units", "total credits", "unit(s)", "credit hour", "credit hours"],
   grade: ["final grade", "final rating", "final grade/mark", "grade", "final mark", "mark", "rating", "remarks", "grade/mark"],
   term: ["semester", "sem", "term", "semester term", "sem term", "academic term", "period"],
   year: ["school year", "academic year", "s y", "sy", "ay", "schoolyear"],
@@ -83,6 +83,13 @@ function numericValue(value) {
   const match = clean(value).match(/^-?\d{1,3}(?:\.\d{1,3})?$/);
   return match ? Number(match[0]) : null;
 }
+function updateSectionContext(context, line) {
+  const year = contextualValue(line, "year"), term = contextualValue(line, "term"), level = contextualValue(line, "level");
+  if (year && /(?:school|academic)\s*year|\b(?:sy|ay)\b/i.test(line)) context.year = year;
+  if (term && /\b(?:semester|sem|term)\b/i.test(line)) context.term = term;
+  if (level && /\b(?:year|level)\b/i.test(line)) context.level = level;
+  return context;
+}
 function candidateFromFields(fields, { confidence, source, method = "text" }) {
   const code = clean(fields.code);
   const name = clean(fields.name);
@@ -130,27 +137,33 @@ export function analyzeAcademicText(text, { source = "Pasted text", confidence =
   const sourceText = String(text || "").trim();
   if (!sourceText) return [];
   const physicalLines = sourceText.split(/\r?\n/).map(line => line.trimEnd()).filter(line => line.trim());
-  const context = { year: contextualValue(sourceText, "year"), term: contextualValue(sourceText, "term"), level: contextualValue(sourceText, "level") };
+  const initialContext = { year: contextualValue(sourceText, "year"), term: contextualValue(sourceText, "term"), level: contextualValue(sourceText, "level") };
   const candidates = [];
+  let context = { ...initialContext };
   let header = null, headerLine = -1, headersSeen = 0;
+  const handledRows = new Set();
   for (let index = 0; index < physicalLines.length; index++) {
-    const cells = splitLine(physicalLines[index]) || physicalLines[index].split(/\s{2,}/).map(clean);
+    const line = physicalLines[index];
+    updateSectionContext(context, line);
+    const cells = splitLine(line) || line.split(/\s{2,}/).map(clean);
     const found = findHeader(cells);
     if (found) { header = found; headerLine = index; headersSeen++; continue; }
     if (header && index > headerLine) {
-      const rowCells = splitLine(physicalLines[index]);
+      const rowCells = splitLine(line);
       if (!rowCells || rowCells.length < 2) continue;
       const fields = { ...context };
       for (const [key, position] of Object.entries(header)) fields[key] = rowCells[position] || "";
-      if (!rowHasCourseSignal(fields, physicalLines[index])) continue;
+      if (!rowHasCourseSignal(fields, line)) continue;
       const extracted = candidateFromFields(fields, { confidence: confidence * (headersSeen ? 1 : 0.7), source, method });
-      if (extracted.code || extracted.name) candidates.push(extracted);
+      if (extracted.code || extracted.name) { candidates.push(extracted); handledRows.add(index); }
     }
   }
-  if (candidates.length) return dedupeCandidates(candidates);
-
-  for (const line of physicalLines) {
-    const fields = looseFields(line, context);
+  let fallbackContext = { ...initialContext };
+  for (let index = 0; index < physicalLines.length; index++) {
+    const line = physicalLines[index];
+    updateSectionContext(fallbackContext, line);
+    if (handledRows.has(index)) continue;
+    const fields = looseFields(line, fallbackContext);
     if (!fields || !rowHasCourseSignal(fields, line)) continue;
     candidates.push(candidateFromFields(fields, { confidence: confidence * 0.62, source, method }));
   }
