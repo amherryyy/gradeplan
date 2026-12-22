@@ -1,9 +1,10 @@
-import { analyzeAcademicText, analyzeDelimitedText, analyzeOcrWords, dedupeCandidates, findOcrColumnRanges, parseAcademicSectionHeading, pdfItemsToLines } from "./smart-import.js";
+import { analyzeAcademicText, analyzeDelimitedText, analyzeOcrWords, analyzeSpreadsheetSheets, dedupeCandidates, findOcrColumnRanges, parseAcademicSectionHeading, pdfItemsToLines } from "./smart-import.js";
 
 const MAX_FILES = 10;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_PDF_PAGES = 30;
+const MAX_XLSX_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/bmp"]);
 
 function extensionOf(file) { return String(file.name || "").split(".").at(-1)?.toLowerCase() || ""; }
@@ -16,6 +17,26 @@ function abortable(promise, signal) {
     const onAbort = () => reject(new DOMException("Reading was cancelled.", "AbortError"));
     signal.addEventListener("abort", onAbort, { once: true });
     Promise.resolve(promise).then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+async function readXlsxLocally(file, onProgress, signal) {
+  if (file.size > MAX_XLSX_BYTES) throw new Error(`${file.name} is larger than 10 MB.`);
+  throwIfAborted(signal);
+  report(onProgress, "Opening this Excel workbook locally in a temporary worker…");
+  const buffer = await abortable(file.arrayBuffer(), signal);
+  const worker = new Worker(new URL("./xlsx-worker.js", import.meta.url), { type: "classic" });
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error("The workbook took too long to read. Try a smaller .xlsx file or export it as CSV.")), 15_000);
+    const cancel = () => finish(new DOMException("Reading was cancelled.", "AbortError"));
+    const finish = result => {
+      clearTimeout(timeout); signal?.removeEventListener("abort", cancel); worker.terminate();
+      if (result instanceof Error) reject(result); else resolve(result);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    worker.onmessage = event => event.data?.error ? finish(new Error(event.data.error)) : finish(event.data?.sheets || []);
+    worker.onerror = () => finish(new Error("The workbook could not be read. Try saving it as .xlsx or exporting a CSV."));
+    worker.postMessage({ buffer }, [buffer]);
   });
 }
 
@@ -53,6 +74,39 @@ function splitColorRows(bands, rowPitch) {
     }
   }
   return rows;
+}
+
+function prepareOcrCanvas(canvas, pixels, context, defaultRowPitch) {
+  const sectionBands = colorBands(pixels.data, canvas.width, canvas.height, "blue");
+  const redRuns = colorBands(pixels.data, canvas.width, canvas.height, "red");
+  const rowPitch = sectionBands.length
+    ? sectionBands.map(band => band.y1 - band.y0 + 1).sort((a, b) => a - b)[Math.floor(sectionBands.length / 2)]
+    : defaultRowPitch;
+  canvas.__gradePlanOcrBands = { section: sectionBands, redRows: splitColorRows(redRuns, rowPitch) };
+  if (sectionBands.length >= 2) return;
+
+  const redBands = new Uint8Array(canvas.height);
+  for (let y = 0; y < canvas.height; y += 1) {
+    let redPixels = 0, samples = 0;
+    for (let x = 0; x < canvas.width; x += 8) {
+      const index = (y * canvas.width + x) * 4, red = pixels.data[index], green = pixels.data[index + 1], blue = pixels.data[index + 2];
+      if (red > 150 && green < 135 && blue < 145 && red > green * 1.45 && red > blue * 1.25) redPixels++;
+      samples++;
+    }
+    if (redPixels / samples > 0.18) redBands[y] = 1;
+  }
+  for (let index = 0; index < pixels.data.length; index += 4) {
+    const red = pixels.data[index], green = pixels.data[index + 1], blue = pixels.data[index + 2];
+    const high = Math.max(red, green, blue), low = Math.min(red, green, blue);
+    const row = (index / 4 / canvas.width) | 0;
+    const redBand = redBands[row] || redBands[Math.max(0, row - 1)] || redBands[Math.min(canvas.height - 1, row + 1)];
+    if (redBand) continue;
+    if (high - low > 48 && high > 118) { pixels.data[index] = pixels.data[index + 1] = pixels.data[index + 2] = 255; continue; }
+    const gray = red * 0.299 + green * 0.587 + blue * 0.114;
+    const contrast = Math.max(0, Math.min(255, (gray - 140) * 1.18 + 140));
+    pixels.data[index] = pixels.data[index + 1] = pixels.data[index + 2] = contrast;
+  }
+  context.putImageData(pixels, 0, 0);
 }
 
 async function createLocalOcr(onProgress) {
@@ -98,34 +152,7 @@ async function imageToCanvas(file) {
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   image.close();
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  const sectionBands = colorBands(pixels.data, canvas.width, canvas.height, "blue");
-  const redRuns = colorBands(pixels.data, canvas.width, canvas.height, "red");
-  const rowPitch = sectionBands.length ? sectionBands.map(band => band.y1 - band.y0 + 1).sort((a, b) => a - b)[Math.floor(sectionBands.length / 2)] : 22 * factor;
-  canvas.__gradePlanOcrBands = { section: sectionBands, redRows: splitColorRows(redRuns, rowPitch) };
-  if (sectionBands.length < 2) {
-    const redBands = new Uint8Array(canvas.height);
-    for (let y = 0; y < canvas.height; y += 1) {
-      let redPixels = 0, samples = 0;
-      for (let x = 0; x < canvas.width; x += 8) {
-        const index = (y * canvas.width + x) * 4, red = pixels.data[index], green = pixels.data[index + 1], blue = pixels.data[index + 2];
-        if (red > 150 && green < 135 && blue < 145 && red > green * 1.45 && red > blue * 1.25) redPixels++;
-        samples++;
-      }
-      if (redPixels / samples > 0.18) redBands[y] = 1;
-    }
-    for (let index = 0; index < pixels.data.length; index += 4) {
-      const red = pixels.data[index], green = pixels.data[index + 1], blue = pixels.data[index + 2];
-      const high = Math.max(red, green, blue), low = Math.min(red, green, blue);
-      const row = (index / 4 / canvas.width) | 0;
-      const redBand = redBands[row] || redBands[Math.max(0, row - 1)] || redBands[Math.min(canvas.height - 1, row + 1)];
-      if (redBand) continue;
-      if (high - low > 48 && high > 118) { pixels.data[index] = pixels.data[index + 1] = pixels.data[index + 2] = 255; continue; }
-      const gray = red * 0.299 + green * 0.587 + blue * 0.114;
-      const contrast = Math.max(0, Math.min(255, (gray - 140) * 1.18 + 140));
-      pixels.data[index] = pixels.data[index + 1] = pixels.data[index + 2] = contrast;
-    }
-    context.putImageData(pixels, 0, 0);
-  }
+  prepareOcrCanvas(canvas, pixels, context, 22 * factor);
   return canvas;
 }
 
@@ -140,10 +167,7 @@ async function pdfPageCanvas(page, signal) {
   context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height);
   await abortable(page.render({ canvas, canvasContext: context, viewport }).promise, signal);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  const sectionBands = colorBands(pixels.data, canvas.width, canvas.height, "blue");
-  const redRuns = colorBands(pixels.data, canvas.width, canvas.height, "red");
-  const rowPitch = sectionBands.length ? sectionBands.map(band => band.y1 - band.y0 + 1).sort((a, b) => a - b)[Math.floor(sectionBands.length / 2)] : 22;
-  canvas.__gradePlanOcrBands = { section: sectionBands, redRows: splitColorRows(redRuns, rowPitch) };
+  prepareOcrCanvas(canvas, pixels, context, 22);
   return canvas;
 }
 
@@ -155,12 +179,15 @@ function normalizeRetryValue(field, value) {
 
 async function retryUncertainFields(canvas, worker, candidates, onProgress, signal) {
   const retries = [];
+  let attempted = 0;
   for (const candidate of candidates) {
     if (candidate.method !== "ocr" || !candidate.ocrGeometry) continue;
-    const fields = ["code", "units"];
+    const fields = ["units", "code"];
     for (const field of fields) {
       throwIfAborted(signal);
+      if (attempted >= 6) break;
       const currentValue = String(candidate[field] ?? "").trim();
+      if (field === "units" && currentValue && Number.isInteger(Number(currentValue))) continue;
       const suspiciousCode = field === "code" && (!/^[A-Z][A-Z0-9_/-]*(?: [A-Z0-9_/-]+){0,3}$/i.test(currentValue) || currentValue.length > 15);
       if ((candidate.fieldConfidence?.[field] ?? 100) >= 88 && !suspiciousCode) continue;
       const region = candidate.ocrGeometry[field];
@@ -176,6 +203,7 @@ async function retryUncertainFields(canvas, worker, candidates, onProgress, sign
       context.imageSmoothingEnabled = false; context.drawImage(canvas, x, y, right - x, bottom - y, 0, 0, crop.width, crop.height);
       let result;
       try {
+        attempted += 1;
         await abortable(worker.setParameters({ tessedit_pageseg_mode: "7", preserve_interword_spaces: "1", tessedit_char_whitelist: field === "units" ? "0123456789." : "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_/- " }), signal);
         report(onProgress, "Checking an uncertain " + (field === "units" ? "units" : "subject code") + " reading locally…");
         result = await abortable(worker.recognize(crop, {}, { text: true, blocks: true }), signal);
@@ -313,7 +341,14 @@ async function recoverRedRows(canvas, worker, rawWords, anchors, candidates, onP
 async function parseOcrResult(recognized, options, canvas, worker, onProgress, signal) {
   let positioned = analyzeOcrWords(recognized.words, options);
   const hasTableContext = positioned.filter(row => row.level && row.term).length;
-  if (recognized.pageMode !== "6" && positioned.length >= 10 && hasTableContext >= Math.min(8, positioned.length * 0.6)) {
+  const codeCoverage = positioned.length ? positioned.filter(row => String(row.code || "").trim()).length / positioned.length : 0;
+  const unitsCoverage = positioned.length ? positioned.filter(row => String(row.units || "").trim()).length / positioned.length : 0;
+  // A recognized semester heading alone is not enough to accept a scan pass.
+  // Use one table-layout retry when key fields are sparse, then reserve row-level
+  // OCR retries for the remaining uncertain code and units cells.
+  if (recognized.pageMode !== "6" && positioned.length >= 10
+    && hasTableContext >= Math.min(8, positioned.length * 0.6)
+    && codeCoverage >= 0.75 && unitsCoverage >= 0.75) {
     await retryUncertainFields(canvas, worker, positioned, onProgress, signal);
     return positioned;
   }
@@ -364,6 +399,11 @@ export async function extractAcademicFiles(files, onProgress = () => {}, { signa
         candidates.push(...analyzeAcademicText(await abortable(file.text(), signal), { source: name, confidence: 92, method: "text" }));
         continue;
       }
+      if (extension === "xlsx" || file.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+        const sheets = await readXlsxLocally(file, onProgress, signal);
+        candidates.push(...analyzeSpreadsheetSheets(sheets, { source: name }));
+        continue;
+      }
       if (extension === "pdf" || file.type === "application/pdf") {
         if (file.size > MAX_PDF_BYTES) throw new Error(`${name} is larger than 20 MB.`);
         pdfjsPromise ||= import("./vendor/pdfjs/pdf.min.mjs");
@@ -411,7 +451,7 @@ export async function extractAcademicFiles(files, onProgress = () => {}, { signa
         canvas.width = canvas.height = 1;
         continue;
       }
-      throw new Error(`${name} is not a supported PDF, photo, CSV, or text file.`);
+      throw new Error(`${name} is not a supported PDF, photo, Excel workbook, CSV, or text file.`);
     }
   } finally {
     signal?.removeEventListener("abort", cancelWorker);

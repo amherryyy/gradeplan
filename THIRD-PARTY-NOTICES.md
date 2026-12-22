@@ -13,3 +13,9 @@ Tesseract.js 7.0.0 and tesseract.js-core 7.0.0 are used for optional in-browser 
 ## PDF.js
 
 PDF.js 6.5.438 (`pdfjs-dist`) provides optional browser-side PDF text extraction and page rendering under Apache-2.0. Its license text is included in `site/vendor/licenses/`. Only local application assets are used; no CDN or remote worker is configured.
+
+## SheetJS Community Edition
+
+SheetJS CE 0.20.3 is loaded only when an `.xlsx` workbook is selected. Its self-hosted browser build is distributed under Apache-2.0. The license text is included in `site/vendor/licenses/xlsx-LICENSE.txt`. The workbook is parsed in a temporary browser worker; workbook content is not sent to a service.
+
+Attribution: SheetJS Community Edition — https://sheetjs.com/; Copyright © 2012-present SheetJS LLC.

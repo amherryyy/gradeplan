@@ -1,6 +1,7 @@
 ﻿import { analyzeAcademicText, analyzeDelimitedText, markPossibleDuplicates, pdfItemsToLines } from "../site/smart-import.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { analyzeSpreadsheetSheets } from "../site/smart-import.js";
 
 test("header-led portal text extracts different semesters and Philippine school-year context", () => {
   const text = `Student Copy\nSchool Year: 2024-2025\nYear Level: 2\nCourse Code | Subject Description | Units | Final Grade | Semester\nIT 201 | Data Structures | 4 | 1.75 | 1st semester\nGE 203 | Ethics | 3 | 1.50 | 2nd semester`;
@@ -74,6 +75,7 @@ test("duplicate matching is scoped by subject, school year, semester and year le
   const rows = markPossibleDuplicates([{ ...candidate }, { ...candidate }, { ...candidate, term: "2nd semester" }], []);
   assert.deepEqual(rows.map(row => row.duplicate), [false, true, false]);
   assert.equal(markPossibleDuplicates([{ ...candidate }], [candidate])[0].duplicate, true);
+  assert.equal(markPossibleDuplicates([{ code: "CS 101", year: "", term: "", level: "" }, { code: "CS 101", year: "", term: "", level: "" }], [])[1].duplicate, false);
 });
 
 test("PDF text layout keeps separated columns when extracting positioned items", () => {
@@ -88,4 +90,32 @@ test("PDF text layout keeps separated columns when extracting positioned items",
   assert.equal(parsed[0].code, "CS 101");
   assert.equal(parsed[0].name, "Programming");
   assert.equal(parsed[0].grade, 1.5);
+});
+
+test("workbook import reads repeated side-by-side tables and preserves context and marks", () => {
+  const rows = analyzeSpreadsheetSheets([{ name: "synthetic", rows: [
+    ["", "", "First Year, First Semester, School Year 2026-27"],
+    ["COURSE", "UNITS", "GRADE", "", "COURSE", "UNITS", "GRADE", "", "COURSE", "UNITS", "GRADE"],
+    ["CS 101 Introduction to Programming", 3, 1.5, "", "COURSE", "UNITS", "GRADE", "", "GE ARTS Art Appreciation", 3, 1.25],
+    ["", "", "", "", "", "", "", "", "Biology Concepts", 3, "INC"],
+    ["", "", "", "", "", "", "", "", "", "", ""],
+    ["COURSE", "UNITS", "GRADE"],
+    ["IT 202 Data Management", 4, ""],
+  ] }]);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.slice(0, 3).map(row => [row.code, row.name, row.units, row.status, row.grade]), [
+    ["CS 101", "Introduction to Programming", 3, "completed", 1.5],
+    ["GE ARTS", "Art Appreciation", 3, "completed", 1.25],
+    ["", "Biology Concepts", 3, "INC", null],
+  ]);
+  assert.deepEqual([rows[0].year, rows[0].level, rows[0].term], ["2026-27", "1", "1st semester"]);
+  assert.deepEqual([rows[3].code, rows[3].name, rows[3].status, rows[3].grade], ["IT 202", "Data Management", "", null]);
+});
+
+test("workbook import leaves missing academic context and grades blank and enforces worksheet bounds", () => {
+  const rows = analyzeSpreadsheetSheets([{ rows: [["Course", "Units", "Grade"], ["CS 301 Capstone", 3, ""]] }]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].year, rows[0].level, rows[0].term, rows[0].status, rows[0].grade], ["", "", "", "", null]);
+  assert.throws(() => analyzeSpreadsheetSheets([{ rows: Array.from({ length: 2001 }, () => []) }]), /2,000-row/);
+  assert.throws(() => analyzeSpreadsheetSheets([{ rows: [[...Array(81).fill("")]] }]), /80-column/);
 });
