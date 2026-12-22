@@ -4,8 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6f7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
   <link rel="canonical" href="https://amherryyy.github.io/gradeplan/">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/gradeplan.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/gradeplan.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="GradePlan ? My grade plan">
   <meta property="og:description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
@@ -24,6 +29,7 @@
       <button id="export-csv" class="button button-light" type="button"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export CSV</button>
     </div>
   </header>
+  <p id="connectivity-status" class="connectivity-status" role="status" aria-live="polite" hidden></p>
 
 
   <dialog id="smart-import-dialog" class="import-dialog" aria-labelledby="import-title">
@@ -207,3 +213,4 @@
   <footer class="footer"><span>GradePlan</span><div><button id="reset-demo" class="text-button" type="button">Restore example records</button></div><p>For official grades and academic standing, check your school’s handbook.</p><p class="icon-credit">Icons by <a href="https://www.figma.com/community/file/1166831539721848736" rel="noreferrer">480 Design</a> ? Solar Icons, CC BY 4.0.</p></footer>
 </body>
 </html>
+
