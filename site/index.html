@@ -9,8 +9,8 @@
   <meta name="description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
   <link rel="canonical" href="https://amherryyy.github.io/gradeplan/">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icons/gradeplan.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="./icons/gradeplan.svg">
+  <link rel="icon" href="./icons/gradeplan-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="./icons/gradeplan-192.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="GradePlan ? My grade plan">
   <meta property="og:description" content="Plan Philippine college subjects and grades, calculate current and projected GWA, and keep your academic records on your device.">
@@ -25,10 +25,17 @@
     <a class="brand" href="#main"><span class="brand-mark" aria-hidden="true">G</span><span>GradePlan</span></a>
     <div class="top-actions">
       <button id="open-import" class="file-button" type="button"><img class="action-icon" src="./icons/upload.svg" alt="" aria-hidden="true">Import records</button>
-      <button id="export-json" class="button button-dark" type="button"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export backup</button>
-      <button id="export-csv" class="button button-light" type="button"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export CSV</button>
+      <button id="export-json" class="button button-dark" type="button" aria-label="Export JSON backup" title="Export JSON backup"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export backup</button>
+      <button id="export-csv" class="button button-light" type="button" aria-label="Export CSV" title="Export CSV"><img class="action-icon" src="./icons/download.svg" alt="" aria-hidden="true">Export CSV</button>
     </div>
   </header>
+  <nav class="mobile-dock" aria-label="Planner sections">
+    <a href="#subjects" data-dock-link>Subjects</a>
+    <a href="#target-title" data-dock-link>Target GWA</a>
+    <a href="#scenario-title" data-dock-link>What-if</a>
+    <a href="#chart-title" data-dock-link>Progress</a>
+    <a href="#settings" data-dock-link>Settings</a>
+  </nav>
   <p id="connectivity-status" class="connectivity-status" role="status" aria-live="polite" hidden></p>
 
 
@@ -89,7 +96,7 @@
   <main id="main">
     <section class="intro" aria-labelledby="page-title">
       <div class="intro-copy">
-        <h1 id="page-title">My grade plan</h1>
+        <h1 id="page-title">Academic plan</h1>
       </div>
       <div class="intro-actions">
         <p class="intro-text">Import a grade record or add subjects to start planning your GWA.</p>
@@ -213,4 +220,3 @@
   <footer class="footer"><span>GradePlan</span><div><button id="reset-demo" class="text-button" type="button">Restore example records</button></div><p>For official grades and academic standing, check your school’s handbook.</p><p class="icon-credit">Icons by <a href="https://www.figma.com/community/file/1166831539721848736" rel="noreferrer">480 Design</a> ? Solar Icons, CC BY 4.0.</p></footer>
 </body>
 </html>
-

@@ -4,7 +4,7 @@ GradePlan is a lightweight academic planner for Filipino college students. It tr
 
 ## Use GradePlan
 
-Open [`site/index.html`](site/index.html) in a modern browser. No account, server, database, paid service, or install step is needed. The app is usable offline after its static files have loaded.
+Open [`site/index.html`](site/index.html) in a modern browser. No account, server, database, or paid service is needed. GradePlan is installable from a supported browser menu; its static app shell works offline after the first online visit. Document and OCR assets load only when needed and are cached locally after use, so the first use of a format still needs a connection.
 
 Smart Import reads screenshots and photos, camera captures, multi-page PDFs, CSV and XLSX workbooks, and pasted portal tables. PDF text and workbook cells are extracted locally; scanned pages and images use a locally hosted English OCR model. XLSX workbooks are processed in a temporary browser worker and limited to 10 MB, 10 sheets, 2,000 rows, and 80 columns per sheet. Review and correct every candidate, check possible duplicates, and explicitly add selected subjects. Missing values stay blank; no grade or policy is guessed. The flexible parser recognizes common table headers and row layouts instead of relying on university-specific portal connectors. Files stay in the browser and are not uploaded. Files are limited to 10 at a time, 16 MB per photo, 20 MB per PDF, and 30 PDF pages. Recognition may be inaccurate on blurry, angled, handwritten, or unusual records.
 
@@ -13,6 +13,10 @@ GradePlan supports configurable grading scales and repeat-subject rules, variabl
 ## Privacy and backups
 
 Academic records stay in the browser. GradePlan has no account, analytics, tracking, backend, or runtime data upload. Browser storage is off until you enable it in Calculation & storage settings. Import and export are user initiated; exported files can contain sensitive academic records, so store them carefully.
+
+## Visual design
+
+The interface uses the “Signal Ledger” direction: a focused academic workspace with compact semester records, legible grade values, and restrained green and amber signals for completed and estimated work. The full interface is in [`DESIGN.md`](DESIGN.md). Mobile navigation keeps subjects, targets, what-if estimates, progress, and settings directly reachable.
 
 ## Development and checks
 
