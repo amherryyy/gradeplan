@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "GradePlan — My grade plan",
+  "short_name": "GradePlan",
+  "description": "A private academic grade and GWA planner for Filipino college students.",
+  "lang": "en-PH",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f7",
+  "theme_color": "#f4f6f7",
+  "icons": [
+    { "src": "./icons/gradeplan.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
+

@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +17,32 @@ test("Pages entrypoint points only to local app assets and includes search metad
     assert.ok(html.includes(asset), `entrypoint references ${asset}`);
     assert.ok(existsSync(path.join(site, asset.slice(2))), `Pages artifact contains ${asset}`);
   }
+});
+
+test("installable offline shell is scoped to static app assets", () => {
+  const html = readFileSync(path.join(site, "index.html"), "utf8");
+  const app = readFileSync(path.join(site, "app.js"), "utf8");
+  const manifest = JSON.parse(readFileSync(path.join(site, "manifest.webmanifest"), "utf8"));
+  const worker = readFileSync(path.join(site, "sw.js"), "utf8");
+  assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
+  assert.match(app, /navigator\.serviceWorker\.register\("\.\/sw\.js",\s*\{\s*scope:\s*"\.\/"\s*\}\)/);
+  assert.match(html, /id="connectivity-status"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(app, /window\.addEventListener\("offline",\s*updateConnectivity\)/);
+  assert.equal(manifest.scope, "./");
+  assert.equal(manifest.start_url, "./");
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan.svg" && icon.purpose.includes("maskable")));
+  for (const asset of ["./sw.js", "./manifest.webmanifest", "./icons/gradeplan.svg"]) {
+    assert.ok(existsSync(path.join(site, asset.slice(2))), `Pages artifact contains ${asset}`);
+  }
+  assert.match(worker, /request\.method !== "GET"/);
+  assert.match(worker, /new URL\(request\.url\)\.origin !== self\.location\.origin/);
+  assert.match(worker, /vendor\//);
+  assert.doesNotMatch(worker, /localStorage|STORAGE_KEY|GradeRef/,
+    "academic records stay in the application and are never cached by the worker");
+  assert.match(worker, /cache\.put\(request, response\.clone\(\)\)/);
+  assert.match(worker, /cache\.match\(new URL\("\.\/index\.html", scope\)\.pathname\)/,
+    "an offline navigation reopens the cached planner shell");
 });
 
 test("keyboard focus is visible on transparent Smart Import file pickers", () => {
@@ -73,3 +99,4 @@ test("Pages workflow pins actions and deploys only main after verification", () 
   assert.match(workflow, /npm run prepare:static/);
   assert.match(workflow, /path: site/);
 });
+

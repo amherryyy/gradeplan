@@ -1013,6 +1013,19 @@ function init() {
     catch { localStorage.removeItem(STORAGE_KEY); }
   }
   populateSettings(); wire(); render();
+  const updateConnectivity = () => {
+    const status = $("#connectivity-status");
+    if (!status) return;
+    status.hidden = navigator.onLine;
+    status.textContent = navigator.onLine ? "" : "You're offline. Your current plan still works in this tab; local imports and calculations stay on this device.";
+  };
+  window.addEventListener("online", updateConnectivity);
+  window.addEventListener("offline", updateConnectivity);
+  updateConnectivity();
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+  }
 }
 
 if (typeof document !== "undefined") init();
+

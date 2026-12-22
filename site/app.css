@@ -37,6 +37,7 @@ h1 { margin-bottom:0; font-size:36px; font-weight:650; letter-spacing:-.045em; l
 .add-subject-shortcut { min-height:34px; padding:6px 10px; }
 .notice { margin:12px 0 0; padding:10px 12px; border-left:3px solid #31644e; background:#e3ede7; font-size:12px; }
 .notice.error { border-color:#9b392a; background:#f4e4df; color:#70291f; }
+.connectivity-status { margin:0; padding:8px clamp(18px,5vw,72px); color:#31534e; background:#e4eee9; border-bottom:1px solid #c7d9d0; font-size:12px; }
 .sample-banner { margin:14px 0 -12px; padding:9px 12px; border-left:3px solid var(--accent); background:#e8eef0; display:flex; align-items:center; justify-content:space-between; gap:14px; }
 .sample-banner[hidden] { display:none; }
 .sample-banner div { display:flex; gap:10px; align-items:baseline; }
@@ -310,3 +311,4 @@ input[type="checkbox"] { width:17px; height:17px; min-height:17px; accent-color:
   .import-review-actions { bottom:-16px; }
   .import-review-actions .button { flex:1; }
 }
+

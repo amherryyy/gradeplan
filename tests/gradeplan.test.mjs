@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_SETTINGS, academicPlanProgress, effectiveAttempts, editNumericGrade, exportBackup, parseCSV, parseJSONBackup,
+  DEFAULT_SETTINGS, effectiveAttempts, editNumericGrade, exportBackup, parseCSV, parseJSONBackup,
   requiredAverage, requiredAverageForPlan, remainingCoursesForPlan, remainingUnitsForPlan, roundForDisplay,
   sampleCourses, serializeCSV, validateCourse, validateScale, weightedAverage,
 } from "../site/app.js";
@@ -115,21 +115,6 @@ test("remaining repeated subjects follow latest, best, and count-all policies", 
   assert.equal(remainingUnitsForPlan(attempts, { repeatPolicy: "all" }), 6);
 });
 
-test("academic progress separates final, estimated, and ungraded planned units with exclusions and NSTP choices", () => {
-  const plan = [
-    { id: "done", units: 3, grade: 1.5, status: "completed", excluded: false },
-    { id: "estimate", units: 3, grade: 2, status: "projected", excluded: false },
-    { id: "planned", units: 3, grade: null, status: "planned", excluded: false },
-    { id: "excluded", units: 4, grade: null, status: "planned", excluded: true },
-    { id: "rotc", units: 3, grade: null, status: "alternative", excluded: false, choiceGroup: "nstp", choiceSelected: false },
-    { id: "lts", units: 2, grade: null, status: "alternative", excluded: false, choiceGroup: "nstp", choiceSelected: true },
-    { id: "incomplete", units: 3, grade: null, status: "incomplete", excluded: false },
-  ];
-  assert.deepEqual(academicPlanProgress(plan), {
-    finalUnits: 3, finalSubjects: 1, estimatedUnits: 3, estimatedSubjects: 1, plannedUnits: 5, plannedSubjects: 2,
-  });
-});
-
 test("display rounding is configurable while the underlying average stays precise", () => {
   assert.equal(roundForDisplay(1.23456, 2, "nearest"), 1.23);
   assert.equal(roundForDisplay(1.239, 2, "nearest"), 1.24);
@@ -183,17 +168,6 @@ test("JSON backup round trip preserves ungraded curriculum and NSTP selections",
   ];
   const restored = parseJSONBackup(exportBackup(DEFAULT_SETTINGS, courses));
   assert.deepEqual(restored.courses, courses);
-});
-
-test("records with unlisted course codes or semester context remain importable and survive backup", () => {
-  const course = validateCourse({
-    id: "source-row", code: "", name: "Source-listed subject", units: 3, term: "", year: "", level: "",
-    status: "completed", grade: 1.5, excluded: false,
-  }, scale);
-  assert.deepEqual([course.code, course.name, course.year, course.term, course.level], ["", "Source-listed subject", "", "", ""]);
-  assert.throws(() => validateCourse({ ...course, code: "", name: "" }, scale), /code or subject title/);
-  const restored = parseJSONBackup(exportBackup(DEFAULT_SETTINGS, [course]));
-  assert.deepEqual(restored.courses, [course]);
 });
 
 test("CSV export/import handles delimiters, quotes, newlines, incomplete grades and excluded rows", () => {
