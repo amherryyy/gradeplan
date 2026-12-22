@@ -31,6 +31,8 @@ test("installable offline shell is scoped to static app assets", () => {
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.display, "standalone");
+  assert.match(worker, /const CACHE_PREFIX = "gradeplan-shell-"/);
+  assert.match(worker, /const CACHE_NAME = `\$\{CACHE_PREFIX\}v3`/);
   assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan-192.png" && icon.sizes === "192x192" && icon.purpose.includes("maskable")));
   assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan-512.png" && icon.sizes === "512x512" && icon.purpose.includes("maskable")));
   for (const asset of ["./sw.js", "./manifest.webmanifest", "./icons/gradeplan.svg", "./icons/gradeplan-192.png", "./icons/gradeplan-512.png"]) {
@@ -46,18 +48,55 @@ test("installable offline shell is scoped to static app assets", () => {
     "an offline navigation reopens the cached planner shell");
 });
 
-test("mobile planner navigation exposes the main tasks without hover or wide-screen controls", () => {
+test("mobile planner navigation exposes four focused views with text and icons", () => {
   const html = readFileSync(path.join(site, "index.html"), "utf8");
   const app = readFileSync(path.join(site, "app.js"), "utf8");
   const css = readFileSync(path.join(site, "app.css"), "utf8");
-  for (const destination of ["#subjects", "#target-title", "#scenario-title", "#chart-title", "#settings"]) {
+  for (const destination of ["#overview", "#subjects", "#planning", "#settings"]) {
     assert.match(html, new RegExp(`href="${destination}"[^>]*data-dock-link`));
   }
-  assert.match(app, /setAttribute\("aria-current",\s*"location"\)/);
-  assert.match(css, /\.mobile-dock a\s*\{[^}]*min-height:\s*48px/);
+  assert.match(app, /setAttribute\("aria-current",\s*"page"\)/);
+  assert.match(html, /data-app-view="overview"/);
+  assert.match(html, /data-app-view="subjects"/);
+  assert.match(html, /data-app-view="planning"/);
+  assert.match(html, /data-app-view="settings"/);
+  assert.match(css, /\.mobile-dock a\s*\{[^}]*min-height:\s*46px/);
   assert.match(css, /\.top-actions \.button\s*\{[^}]*font-size:\s*0/);
   assert.match(html, /aria-label="Export JSON backup"/);
   assert.match(html, /aria-label="Export CSV"/);
+});
+
+test("academic planner separates views and uses a solid, flat navigation baseline", () => {
+  const html = readFileSync(path.join(site, "index.html"), "utf8");
+  const app = readFileSync(path.join(site, "app.js"), "utf8");
+  const css = readFileSync(path.join(site, "app.css"), "utf8");
+  assert.match(html, /class="workspace-sidebar"/);
+  for (const destination of ["#overview", "#subjects", "#planning", "#settings"]) {
+    assert.match(html, new RegExp(`href="${destination}"[^>]*data-section-link`));
+  }
+  assert.match(html, /id="open-add-subject"[^>]*type="button"/);
+  assert.match(app, /panel\.open = true/);
+  assert.match(app, /querySelector\('input\[name="code"\]'\)\?\.focus\(\)/);
+  assert.match(html, /id="theme-toggle"/);
+  assert.match(app, /localStorage\.setItem\("gradeplan-theme",\s*theme\)/);
+  assert.match(css, /:root\[data-theme="dark"\]/);
+  assert.match(css, /--surface-selected:/);
+  assert.doesNotMatch(css, /\.mobile-dock[^\{]*\{[^}]*backdrop-filter:/);
+  assert.doesNotMatch(css, /\.mobile-dock a\[aria-current="page"\][^\{]*\{[^}]*box-shadow:\s*inset/);
+  assert.match(css, /\.mobile-dock[^\{]*\{[^}]*box-shadow:none/);
+  assert.match(css, /\.mobile-dock a\[aria-current="page"\][^\{]*\{[^}]*box-shadow:none/);
+  assert.match(app, /dataset\.theme = theme/);
+  assert.match(app, /window\.addEventListener\("hashchange",\s*updateView\)/);
+});
+
+test("switching focused planner views returns to the new view heading", () => {
+  const html = readFileSync(path.join(site, "index.html"), "utf8");
+  const app = readFileSync(path.join(site, "app.js"), "utf8");
+  for (const view of ["overview", "subjects", "planning", "settings"]) {
+    assert.doesNotMatch(html, new RegExp(`id="${view}" data-app-view`),
+      "route hashes must not trigger native jumps to a content section");
+  }
+  assert.match(app, /const updateView = \(\) => \{[\s\S]*?activateView\(view\);[\s\S]*?window\.setTimeout\(\(\) => window\.scrollTo\(\{ top: 0, behavior: "instant" \}\), 0\)/);
 });
 
 test("keyboard focus is visible on transparent Smart Import file pickers", () => {
