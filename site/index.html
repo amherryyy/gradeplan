@@ -30,11 +30,10 @@
     </div>
   </header>
   <nav class="mobile-dock" aria-label="Planner sections">
-    <a href="#subjects" data-dock-link>Subjects</a>
-    <a href="#target-title" data-dock-link>Target GWA</a>
-    <a href="#scenario-title" data-dock-link>What-if</a>
-    <a href="#chart-title" data-dock-link>Progress</a>
-    <a href="#settings" data-dock-link>Settings</a>
+    <a href="#overview" data-dock-link><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg><span>Overview</span></a>
+    <a href="#subjects" data-dock-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>Subjects</span></a>
+    <a href="#planning" data-dock-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6.5 17v-5m5.5 5V6m5.5 11V9"/></svg><span>Planning</span></a>
+    <a href="#settings" data-dock-link><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="m19 13.5 1.1.7-1.4 2.4-1.3-.5a7.4 7.4 0 0 1-1.3.7l-.3 1.4h-2.8l-.3-1.4a7.4 7.4 0 0 1-1.3-.7l-1.3.5-1.4-2.4 1.1-.7a7 7 0 0 1 0-1.5L7.3 11l1.4-2.4 1.3.5a7.4 7.4 0 0 1 1.3-.7l.3-1.4h2.8l.3 1.4a7.4 7.4 0 0 1 1.3.7l1.3-.5 1.4 2.4-1.1 1a7 7 0 0 1 0 1.5Z"/></svg><span>Settings</span></a>
   </nav>
   <p id="connectivity-status" class="connectivity-status" role="status" aria-live="polite" hidden></p>
 
@@ -88,23 +87,30 @@
         <label><span id="edit-subject-grade-label">Final Grade</span><input name="grade" id="edit-subject-grade" type="number" step="0.25"></label>
         <label class="edit-wide">Repeat group <span class="optional">Same label links attempts under your repeat policy</span><input name="repeatGroup" maxlength="60"></label>
         <label class="edit-wide" id="edit-choice-group-field" hidden>Alternative group <span class="optional">Same label links choices that cannot both count</span><input name="choiceGroup" maxlength="120"></label>
+        <label class="edit-flag"><input type="checkbox" name="excluded">Exclude from GWA</label>
+        <label class="edit-flag" id="edit-choice-selected-field" hidden><input type="checkbox" name="choiceSelected">Count this NSTP option</label>
       </div>
       <div class="edit-actions"><button class="button button-light" id="cancel-edit-subject" type="button">Cancel</button><button class="button button-dark" type="submit">Save subject</button></div>
     </form>
   </dialog>
 
-  <main id="main">
-    <section class="intro" aria-labelledby="page-title">
-      <div class="intro-copy">
-        <h1 id="page-title">Academic plan</h1>
-      </div>
-      <div class="intro-actions">
-        <p class="intro-text">Import a grade record or add subjects to start planning your GWA.</p>
-        <nav class="quick-links" aria-label="Planner shortcuts"><a href="#subjects">Subjects</a><a href="#target-title">Target GWA</a><a href="#scenario-title">What-if</a><a href="#settings">Settings</a></nav>
-        <a class="button button-accent add-subject-shortcut" href="#add-subject"><img class="action-icon" src="./icons/add-circle.svg" alt="" aria-hidden="true">Add Subject</a>
-      </div>
+  <main id="main" class="app-shell">
+    <aside class="workspace-sidebar" aria-label="Academic workspace">
+      <nav class="workspace-navigation" aria-label="Planner sections">
+        <a href="#overview" data-section-link><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</a>
+        <a href="#subjects" data-section-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Subjects</a>
+        <a href="#planning" data-section-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6.5 17v-5m5.5 5V6m5.5 11V9"/></svg>Planning</a>
+        <a href="#settings" data-section-link><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="m19 13.5 1.1.7-1.4 2.4-1.3-.5a7.4 7.4 0 0 1-1.3.7l-.3 1.4h-2.8l-.3-1.4a7.4 7.4 0 0 1-1.3-.7l-1.3.5-1.4-2.4 1.1-.7a7 7 0 0 1 0-1.5L7.3 11l1.4-2.4 1.3.5a7.4 7.4 0 0 1 1.3-.7l.3-1.4h2.8l.3 1.4a7.4 7.4 0 0 1 1.3.7l1.3-.5 1.4 2.4-1.1 1a7 7 0 0 1 0 1.5Z"/></svg>Settings</a>
+      </nav>
+    </aside>
+    <div class="app-content">
+    <section class="page-heading" aria-labelledby="page-title">
+      <h1 id="page-title">Overview</h1>
+      <button id="open-add-subject" class="button button-accent add-subject-shortcut" type="button" hidden><img class="action-icon" src="./icons/add-circle.svg" alt="" aria-hidden="true">Add Subject</button>
     </section>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 
+    <section class="app-view overview-view" id="app-overview-view" data-app-view="overview" aria-labelledby="page-title">
     <section class="summary-grid" aria-label="Grade summary">
       <article class="summary summary-primary">
         <h2 class="summary-label">Current GWA</h2>
@@ -119,17 +125,18 @@
     </section>
     <p id="plan-progress" class="plan-progress"></p>
 
-    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-
     <div id="sample-banner" class="sample-banner" role="note">
-      <div><strong>Example records</strong><span>Fictional demo data. Your first import or new subject replaces it.</span></div>
-      <button id="start-blank" class="text-button" type="button">Start with a blank plan</button>
+      <span>Example data</span><button id="start-blank" class="text-button" type="button">Clear example</button>
     </div>
+    <section class="tool-panel chart-panel" id="chart-panel" aria-labelledby="chart-title">
+      <h2 id="chart-title">GWA by semester</h2>
+      <div id="performance-chart" class="performance-chart"></div>
+    </section>
+    </section>
 
-    <div class="workspace">
-      <section class="record-section" id="subjects" aria-labelledby="record-title">
+    <section class="app-view subjects-view" id="app-subjects-view" data-app-view="subjects" aria-labelledby="page-title" hidden>
+      <section class="record-section" aria-labelledby="page-title">
         <div class="section-heading">
-          <h2 id="record-title">Subjects</h2>
           <div class="filters">
             <label class="filter-label">School Year<select id="year-filter"><option value="">All school years</option></select></label>
             <label class="filter-label">Semester<select id="term-filter"><option value="">All semesters</option></select></label>
@@ -165,10 +172,12 @@
         </details>
       </section>
 
+    </section>
+
+    <section class="app-view planning-view" id="app-planning-view" data-app-view="planning" aria-labelledby="page-title" hidden>
       <aside class="side-rail" aria-label="GWA planning tools">
-        <section class="tool-panel target-panel" aria-labelledby="target-title">
+        <section class="tool-panel target-panel" id="target-panel" aria-labelledby="target-title">
           <h2 id="target-title">Target GWA</h2>
-          <p class="tool-copy">Calculate the average grade needed across your remaining units.</p>
           <form id="target-form" class="stack-form">
             <label>Plan target for<select id="target-mode"><option value="semester">Semester GWA</option><option value="future-semester">Future semester GWA</option><option value="graduation">Graduation GWA</option><option value="custom">Custom remaining units</option></select></label>
             <label id="target-period-field">Academic period<select id="target-period"></select></label>
@@ -178,29 +187,23 @@
             <label>Remaining units<input id="remaining-units" type="number" readonly placeholder="No planned units" aria-live="polite"></label>
           </form>
           <p id="target-result" class="result-box" aria-live="polite">Choose a target GWA to see the average needed.</p>
-          <p class="policy-note">Each school sets its own honors and academic standing rules.</p>
         </section>
 
-        <section class="tool-panel scenario-panel" aria-labelledby="scenario-title">
-          <h2 id="scenario-title">What-if estimate</h2>
-          <p class="tool-copy">Try grades without changing your record. Apply them only when you want to update the plan.</p>
+        <section class="tool-panel scenario-panel" id="scenario-panel" aria-labelledby="scenario-title">
+          <h2 id="scenario-title">What-if</h2>
+          <p class="context-note">Simulate grades without changing your record.</p>
           <label>Semester<select id="scenario-period"></select></label>
           <div id="scenario-subjects" class="scenario-subjects"></div>
           <p id="scenario-result" class="result-box" aria-live="polite">Add planned or projected subjects to start a what-if estimate.</p>
           <button id="apply-scenario" class="button button-dark" type="button" disabled>Apply estimates to plan</button>
         </section>
 
-        <section class="tool-panel chart-panel" aria-labelledby="chart-title">
-          <h2 id="chart-title">Completed GWA by semester</h2>
-          <div id="performance-chart" class="performance-chart"></div>
-        </section>
       </aside>
-    </div>
+    </section>
 
-    <details class="settings-panel" id="settings">
-      <summary>Calculation & storage settings</summary>
+    <section class="app-view settings-view settings-panel" id="app-settings-view" data-app-view="settings" aria-labelledby="page-title" hidden>
       <div class="settings-content">
-        <div class="settings-intro"><h2>Match your school’s grading rules</h2><p>Set the grade scale and repeat rule your school uses. INC, IP, P, F, W and DRP do not affect GWA until you enter a numeric Final Grade. Check your student handbook for how your school treats these marks.</p></div>
+        <div class="appearance-setting"><div class="appearance-controls"><span>Appearance</span></div><button id="theme-toggle" class="button button-light" type="button" aria-pressed="false">Use dark theme</button></div>
         <form id="settings-form" class="settings-grid">
           <label>Scale name<input id="scale-label" maxlength="80" value="1.00–5.00 · lower is better"></label>
           <label>Lowest grade<input id="scale-min" type="number" step="0.01" required></label>
@@ -213,10 +216,13 @@
           <button class="button button-accent" type="submit">Apply calculation settings</button>
         </form>
         <label class="switch-label"><input id="save-locally" type="checkbox"><span class="switch-track" aria-hidden="true"></span><span>Save in this browser (off by default)</span></label>
+        <details class="settings-help"><summary>Special grades and school policies</summary><p>INC, IP, P, F, W and DRP do not affect GWA until you enter a numeric Final Grade. Schools set their own repeat, honors and academic-standing rules; check your student handbook.</p></details>
+        <button id="reset-demo" class="text-button settings-reset" type="button">Restore example records</button>
       </div>
-    </details>
+    </section>
+    </div>
   </main>
 
-  <footer class="footer"><span>GradePlan</span><div><button id="reset-demo" class="text-button" type="button">Restore example records</button></div><p>For official grades and academic standing, check your school’s handbook.</p><p class="icon-credit">Icons by <a href="https://www.figma.com/community/file/1166831539721848736" rel="noreferrer">480 Design</a> ? Solar Icons, CC BY 4.0.</p></footer>
+  <footer class="footer"><span>GradePlan</span><p class="icon-credit">Icons by <a href="https://www.figma.com/community/file/1166831539721848736" rel="noreferrer">480 Design</a> ? Solar Icons, CC BY 4.0.</p></footer>
 </body>
 </html>

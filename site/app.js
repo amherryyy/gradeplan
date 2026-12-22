@@ -330,6 +330,7 @@ function updateEditGradeStatus() {
   $("#edit-subject-grade-label").textContent = status === "projected" ? "Estimated Grade" : "Final Grade";
   $("#edit-choice-group-field").hidden = status !== "alternative";
   $("#edit-choice-group-field input").required = status === "alternative";
+  $("#edit-choice-selected-field").hidden = status !== "alternative";
 }
 
 function openCourseEditor(id) {
@@ -339,6 +340,8 @@ function openCourseEditor(id) {
   const form = $("#edit-subject-form");
   for (const key of ["code", "name", "units", "year", "level", "term", "status", "repeatGroup", "choiceGroup"]) form.elements.namedItem(key).value = course[key] ?? "";
   form.elements.namedItem("grade").value = course.grade ?? "";
+  form.elements.namedItem("excluded").checked = course.excluded;
+  form.elements.namedItem("choiceSelected").checked = course.choiceSelected;
   $("#edit-subject-error").hidden = true;
   updateEditGradeStatus();
   $("#edit-subject-dialog").showModal();
@@ -351,13 +354,34 @@ function saveEditedCourse(event) {
   if (index < 0) { $("#edit-subject-dialog").close(); return; }
   const source = state.courses[index], data = Object.fromEntries(new FormData(event.currentTarget).entries());
   try {
-    const course = validateCourse({ ...source, ...data, units: Number(data.units), grade: data.grade === "" ? null : Number(data.grade), excluded: source.excluded, choiceSelected: source.choiceSelected }, state.settings.scale);
-    state.courses[index] = course; isExample = false;
+    const course = validateCourse({ ...source, ...data, units: Number(data.units), grade: data.grade === "" ? null : Number(data.grade), excluded: data.excluded === "on", choiceSelected: data.choiceSelected === "on" }, state.settings.scale);
+    state.courses[index] = course;
+    if (course.choiceGroup && course.choiceSelected) for (const attempt of state.courses) if (attempt.id !== course.id && attempt.choiceGroup === course.choiceGroup) attempt.choiceSelected = false;
+    isExample = false;
     const saved = saveIfEnabled(); $("#edit-subject-dialog").close(); render(); announceChange(`${course.code} details updated.`, saved);
   } catch (error) {
     const output = $("#edit-subject-error"); output.textContent = error.message; output.hidden = false;
     $("#edit-subject-form").querySelector(":invalid")?.focus();
   }
+}
+
+const VIEW_TITLES = { overview: "Overview", subjects: "Subjects", planning: "Planning", settings: "Settings" };
+function viewFromHash(hash = location.hash) {
+  const key = hash.replace(/^#/, "");
+  if (["target-title", "scenario-title"].includes(key)) return "planning";
+  if (key === "chart-title") return "overview";
+  return Object.hasOwn(VIEW_TITLES, key) ? key : "overview";
+}
+
+function activateView(view = "overview") {
+  const active = Object.hasOwn(VIEW_TITLES, view) ? view : "overview";
+  document.querySelectorAll("[data-app-view]").forEach(section => { section.hidden = section.dataset.appView !== active; });
+  $("#page-title").textContent = VIEW_TITLES[active];
+  $("#open-add-subject").hidden = active !== "subjects";
+  document.querySelectorAll("[data-section-link], [data-dock-link]").forEach(link => {
+    if (viewFromHash(link.getAttribute("href")) === active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
 }
 
 function render() {
@@ -373,16 +397,16 @@ function render() {
   const projected = weightedAverage(state.courses, { ...options(), status: "projected" });
   const progress = academicPlanProgress(state.courses, options());
   $("#gwa-current").textContent = fmt(completed.value);
-  $("#gwa-current-meta").textContent = `${completed.units} included units · ${completed.subjects} subjects`;
+  $("#gwa-current-meta").textContent = `${completed.units} units · ${completed.subjects} subjects`;
   $("#gwa-projected").textContent = fmt(projected.value);
-  $("#gwa-projected-meta").textContent = `${projected.units} completed + projected units`;
+  $("#gwa-projected-meta").textContent = `${projected.units} units included`;
   const progressParts = [];
-  if (progress.finalUnits) progressParts.push(`${progress.finalUnits} units with final grades`);
+  if (progress.finalUnits) progressParts.push(`${progress.finalUnits} graded units`);
   if (progress.estimatedUnits) progressParts.push(`${progress.estimatedUnits} estimated units`);
-  if (progress.plannedUnits) progressParts.push(`${progress.plannedUnits} planned units without grades`);
+  if (progress.plannedUnits) progressParts.push(`${progress.plannedUnits} planned units`);
   $("#plan-progress").textContent = state.courses.length
-    ? `${progressParts.join(" · ") || "No included units yet"}. ${progress.plannedUnits ? "Target GWA can use planned units by semester or for graduation." : "Add future subjects to see remaining units and target feasibility."}`
-    : "Add or import subjects to see units with final grades, estimates, and planned work.";
+    ? progressParts.join(" · ") || "No included units yet"
+    : "No subjects yet";
   const filters = [["#year-filter", "year", "All school years"], ["#term-filter", "term", "All semesters"], ["#level-filter", "level", "All year levels"]];
   for (const [selector, key, label] of filters) {
     const el = $(selector);
@@ -409,18 +433,17 @@ function render() {
     const editable = c.status === "completed" || projected || c.status === "planned" || c.status === "alternative" || special;
     const gradeLabel = projected || c.status === "planned" || c.status === "alternative" ? "Estimated Grade" : special ? "Final Grade (optional)" : "Final Grade";
     const specialStatus = special ? `status-special` : `status-${c.status}`;
+    const statusBadge = c.status === "completed" ? "" : `<span class="status ${specialStatus}">${escapeHtml(statusText(c))}</span>`;
     return `<article class="subject-row ${c.excluded ? "is-excluded" : ""}" role="listitem">
       <div class="subject-heading">
         <div><p class="subject-code">${escapeHtml(c.code || "Course code not listed")}</p><h3 class="subject-title">${escapeHtml(c.name || "Subject description not listed")}</h3></div>
-        <span class="status ${specialStatus}">${escapeHtml(statusText(c))}</span>
+        ${statusBadge}
       </div>
       <dl class="subject-facts"><div><dt>Units</dt><dd>${c.units}</dd></div></dl>
       ${c.repeatGroup ? `<p class="repeat-group">Repeat group: ${escapeHtml(c.repeatGroup)}</p>` : ""}
       <div class="subject-controls">
         <label class="grade-edit-label">${gradeLabel}<span class="sr-only"> for ${escapeHtml(c.code || c.name || "subject")}</span><input data-grade="${escapeHtml(c.id)}" type="number" ${editable ? "" : "disabled"} ${projected || c.status === "completed" ? "required" : ""} min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" value="${c.grade === null || c.grade === undefined ? "" : escapeHtml(c.grade)}" placeholder="${special || c.status === "incomplete" ? "Not counted" : c.status === "planned" || c.status === "alternative" ? "Enter estimate" : "Enter grade"}"></label>
-        ${c.choiceGroup ? `<label class="exclude-toggle"><input type="checkbox" data-choice="${escapeHtml(c.id)}" ${c.choiceSelected ? "checked" : ""}><span>Count this NSTP option</span></label>` : ""}
-        <label class="exclude-toggle"><input type="checkbox" data-exclude="${escapeHtml(c.id)}" ${c.excluded ? "checked" : ""}><span>Exclude from GWA</span></label>
-        <div class="subject-actions"><button class="text-button" type="button" data-edit="${escapeHtml(c.id)}" aria-label="Edit details for ${escapeHtml(c.code || c.name || "subject")}">Edit details</button><button class="icon-button delete-course" type="button" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code || c.name || "subject")}">Remove</button></div>
+        <div class="subject-actions"><button class="text-button" type="button" data-edit="${escapeHtml(c.id)}" aria-label="Edit ${escapeHtml(c.code || c.name || "subject")}">Edit</button><button class="icon-button delete-course" type="button" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code || c.name || "subject")}">Remove</button></div>
       </div>
     </article>`;
     }).join("");
@@ -428,7 +451,9 @@ function render() {
       <header class="semester-heading"><div><h3 id="${headingId}">${escapeHtml(termLabel)}</h3><p>${group.year ? `${escapeHtml(group.year)} · ` : "School year not listed · "}${group.level ? `Year Level ${escapeHtml(group.level)}` : "Year level not listed"}</p></div><p class="semester-summary">${group.courses.length} subjects · ${unitTotal} units</p></header>
       <div class="subject-list" role="list" aria-label="${escapeHtml(label)} subjects">${rows}</div>
     </section>`;
-  }).join("") : `<p class="empty-row">No subjects match these filters. Add a subject or clear the filters.</p>`;
+  }).join("") : state.courses.length
+    ? `<p class="empty-row">No subjects match these filters. Clear the filters to see your record.</p>`
+    : `<section class="empty-plan" aria-labelledby="empty-plan-title"><h3 id="empty-plan-title">Your plan is empty</h3><p>Add a subject or import your grade record to start calculating GWA.</p><div><button class="button button-accent" type="button" data-empty-add>Add Subject</button><button class="button button-light" type="button" data-empty-import>Import records</button></div></section>`;
   renderChart(); renderRepeatNote(); renderScenario(); renderTarget();
 }
 
@@ -459,7 +484,8 @@ function renderChart() {
 function renderRepeatNote() {
   const attempts = state.courses.filter(c => c.repeatGroup && (c.status === "completed" || TRANSCRIPT_MARKS.includes(c.status)) && c.grade !== null).length;
   const policies = { latest: "latest dated attempt", best: "best grade", all: "all attempts" };
-  $("#repeat-note").textContent = attempts ? `${attempts} completed attempt${attempts === 1 ? "" : "s"} in repeat groups · current policy: ${policies[state.settings.repeatPolicy]}.` : "Repeated courses are grouped when they share the same repeat-group label.";
+  $("#repeat-note").hidden = !attempts;
+  $("#repeat-note").textContent = attempts ? `${attempts} repeated attempt${attempts === 1 ? "" : "s"} · counted by ${policies[state.settings.repeatPolicy]}.` : "";
 }
 
 function periodKey(course) { return JSON.stringify([course.year, course.level, course.term]); }
@@ -910,7 +936,6 @@ function wireSmartImport() {
 function wire() {
   wireSmartImport();
   $("#course-form").addEventListener("submit", addCourse);
-  $(".add-subject-shortcut").addEventListener("click", () => { $("#add-subject").open = true; });
   $("#course-status").addEventListener("change", updateCourseFormStatus);
   $("#year-filter").addEventListener("change", render); $("#term-filter").addEventListener("change", render); $("#level-filter").addEventListener("change", render);
   $("#course-rows").addEventListener("change", event => {
@@ -944,6 +969,8 @@ function wire() {
     if (course) { course.excluded = event.target.checked; isExample = false; const saved = saveIfEnabled(); render(); announceChange(`${course.code} ${course.excluded ? "excluded from" : "included in"} GWA calculations.`, saved); }
   });
   $("#course-rows").addEventListener("click", event => {
+    if (event.target.closest("[data-empty-add]")) { $("#add-subject").open = true; $("#add-subject").querySelector('input[name="code"]')?.focus(); return; }
+    if (event.target.closest("[data-empty-import]")) { $("#open-import").click(); return; }
     const editId = event.target.closest("[data-edit]")?.dataset.edit;
     if (editId) { openCourseEditor(editId); return; }
     const id = event.target.closest("[data-delete]")?.dataset.delete;
@@ -1000,6 +1027,14 @@ function wire() {
   });
   $("#export-json").addEventListener("click", () => { download("gradeplan-backup.json", exportBackup(state.settings, state.courses), "application/json"); setNotice("JSON backup download started. It includes your subjects and calculation settings."); });
   $("#export-csv").addEventListener("click", () => { download("gradeplan-courses.csv", serializeCSV(state.courses), "text/csv;charset=utf-8"); setNotice("CSV download started. It includes your subject rows and grade statuses."); });
+  $("#open-add-subject").addEventListener("click", () => {
+    const panel = $("#add-subject");
+    panel.open = true;
+    panel.querySelector('input[name="code"]')?.focus();
+  });
+  document.querySelectorAll("[data-section-link], [data-dock-link]").forEach(link => {
+    link.addEventListener("click", () => activateView(viewFromHash(link.getAttribute("href"))));
+  });
   $("#import-file").addEventListener("change", event => importFile(event.target.files?.[0]));
   $("#start-blank").addEventListener("click", () => { if (confirm("Clear the example rows and start a blank plan?")) { state.courses = []; isExample = false; const saved = saveIfEnabled(); render(); announceChange("Blank plan ready. Add a subject or import records.", saved); } });
   $("#reset-demo").addEventListener("click", () => { if (confirm("Replace this plan with the included example?")) { state = { settings: { ...DEFAULT_SETTINGS, scale: { ...DEFAULT_SETTINGS.scale } }, courses: structuredClone(sampleCourses) }; isExample = true; populateSettings(); const saved = saveIfEnabled(); render(); announceChange("Example plan restored.", saved); } });
@@ -1012,6 +1047,7 @@ function init() {
     try { const parsed = parseJSONBackup(JSON.stringify({ ...JSON.parse(saved), schema: "gradeplan-backup", version: 1 })); state = parsed; isExample = false; }
     catch { localStorage.removeItem(STORAGE_KEY); }
   }
+  initTheme();
   populateSettings(); wire(); render();
   const updateConnectivity = () => {
     const status = $("#connectivity-status");
@@ -1022,19 +1058,39 @@ function init() {
   window.addEventListener("online", updateConnectivity);
   window.addEventListener("offline", updateConnectivity);
   updateConnectivity();
-  const dockLinks = [...document.querySelectorAll("[data-dock-link]")];
-  const updateDockLocation = () => {
-    const target = location.hash || "#subjects";
-    for (const link of dockLinks) {
-      if (link.getAttribute("href") === target) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
+  const updateView = () => {
+    const view = viewFromHash();
+    activateView(view);
+    if (Object.hasOwn(VIEW_TITLES, location.hash.slice(1))) {
+      window.setTimeout(() => window.scrollTo({ top: 0, behavior: "instant" }), 0);
     }
   };
-  window.addEventListener("hashchange", updateDockLocation);
-  updateDockLocation();
+  window.addEventListener("hashchange", updateView);
+  updateView();
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   }
+}
+
+function initTheme() {
+  const button = $("#theme-toggle");
+  if (!button) return;
+  let theme = "light";
+  try { theme = localStorage.getItem("gradeplan-theme") === "dark" ? "dark" : "light"; }
+  catch { /* Theme is optional and never affects academic data. */ }
+  const apply = () => {
+    document.documentElement.dataset.theme = theme;
+    button.setAttribute("aria-pressed", String(theme === "dark"));
+    button.textContent = theme === "dark" ? "Use light theme" : "Use dark theme";
+    const color = document.querySelector('meta[name="theme-color"]');
+    if (color) color.content = theme === "dark" ? "#111318" : "#f6f7f8";
+  };
+  button.addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("gradeplan-theme", theme); } catch { /* Keep theme in this tab. */ }
+    apply();
+  });
+  apply();
 }
 
 if (typeof document !== "undefined") init();

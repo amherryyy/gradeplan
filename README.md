@@ -16,7 +16,7 @@ Academic records stay in the browser. GradePlan has no account, analytics, track
 
 ## Visual design
 
-The interface uses the “Signal Ledger” direction: a focused academic workspace with compact semester records, legible grade values, and restrained green and amber signals for completed and estimated work. The full interface is in [`DESIGN.md`](DESIGN.md). Mobile navigation keeps subjects, targets, what-if estimates, progress, and settings directly reachable.
+GradePlan uses a record-first application workspace with contextual navigation, compact semester rows, direct grade editing, and independent planning tools. Its light and dark themes share the same hierarchy and use neutral surfaces, readable numbers, and restrained semantic color. Change appearance in Settings. Mobile navigation keeps subjects, targets, what-if estimates, progress, and settings directly reachable. See [`DESIGN.md`](DESIGN.md).
 
 ## Development and checks
 
