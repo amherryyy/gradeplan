@@ -19,6 +19,12 @@ test("Pages entrypoint points only to local app assets and includes search metad
   }
 });
 
+test("keyboard focus is visible on transparent Smart Import file pickers", () => {
+  const css = readFileSync(path.join(site, "app.css"), "utf8");
+  assert.match(css, /\.import-picker:focus-within,\.import-backup:focus-within\s*\{[^}]*outline:\s*3px solid/,
+    "focus on visually transparent inputs must outline their visible labels");
+});
+
 test("runtime processing is local while document packages are pinned build-only dependencies", () => {
   for (const file of ["app.js", "smart-import.js", "smart-import-runtime.js", "xlsx-worker.js"]) {
     const app = readFileSync(path.join(site, file), "utf8");

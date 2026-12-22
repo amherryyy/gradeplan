@@ -218,6 +218,7 @@ input[type="checkbox"] { width:17px; height:17px; min-height:17px; accent-color:
 .import-privacy { margin:15px 0; padding:9px 12px; border-left:3px solid var(--accent); background:#e6edef; color:#304c58; font-size:12px; }
 .import-inputs { display:flex; flex-wrap:wrap; align-items:stretch; gap:9px; margin-bottom:13px; }
 .import-picker,.import-backup { position:relative; display:flex; min-height:44px; align-items:center; padding:9px 13px; border:1px solid var(--ink); background:var(--white); color:var(--ink); font-size:13px; font-weight:600; cursor:pointer; }
+.import-picker:focus-within,.import-backup:focus-within { outline:3px solid #245eb3; outline-offset:3px; }
 .import-picker:hover,.import-backup:hover { background:var(--paper-deep); }
 .import-picker input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .import-backup input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
