@@ -19,15 +19,15 @@ test("Pages entrypoint points only to local app assets and includes search metad
   }
 });
 
-test("runtime processing is local while OCR and PDF packages are pinned build-only dependencies", () => {
-  for (const file of ["app.js", "smart-import.js", "smart-import-runtime.js"]) {
+test("runtime processing is local while document packages are pinned build-only dependencies", () => {
+  for (const file of ["app.js", "smart-import.js", "smart-import-runtime.js", "xlsx-worker.js"]) {
     const app = readFileSync(path.join(site, file), "utf8");
     assert.doesNotMatch(app, /\bfetch\s*\(|XMLHttpRequest|new WebSocket|https?:\/\//);
   }
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(manifest.dependencies, undefined);
-  assert.deepEqual(manifest.devDependencies, { "pdfjs-dist": "6.5.438", "tesseract.js": "7.0.0" });
-  for (const asset of ["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs", "vendor/tesseract/tesseract.esm.min.js", "vendor/tesseract/worker.min.js", "vendor/tesseract/core/tesseract-core-lstm.wasm.js", "vendor/tesseract/core/tesseract-core-lstm.wasm", "vendor/tesseract/lang/eng.traineddata"]) {
+  assert.deepEqual(manifest.devDependencies, { "pdfjs-dist": "6.5.438", "tesseract.js": "7.0.0", xlsx: "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz" });
+  for (const asset of ["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs", "vendor/tesseract/tesseract.esm.min.js", "vendor/tesseract/worker.min.js", "vendor/tesseract/core/tesseract-core-lstm.wasm.js", "vendor/tesseract/core/tesseract-core-lstm.wasm", "vendor/tesseract/lang/eng.traineddata", "vendor/xlsx/xlsx.full.min.js", "vendor/licenses/xlsx-LICENSE.txt"]) {
     const full = path.join(site, asset);
     assert.ok(existsSync(full), `self-hosted runtime includes ${asset}`);
     assert.ok(readFileSync(full).length > 0, `${asset} is not empty`);
@@ -37,6 +37,7 @@ test("runtime processing is local while OCR and PDF packages are pinned build-on
   const html = readFileSync(path.join(site, "index.html"), "utf8");
   assert.match(html, /id="smart-import-dialog"/);
   assert.match(html, /capture="environment"/);
+  assert.match(html, /\.xlsx/);
   const runtime = readFileSync(path.join(site, "smart-import-runtime.js"), "utf8");
   assert.match(runtime, /recognize\(canvas,\s*\{\},\s*\{\s*text:\s*true,\s*blocks:\s*true\s*\}\)/,
     "Tesseract must return positioned word data for table reconstruction");
@@ -49,6 +50,9 @@ test("runtime processing is local while OCR and PDF packages are pinned build-on
   assert.match(runtime, /normalizeRetryValue/);
   assert.match(runtime, /fieldAlternatives\[field\]/,
     "selective OCR retries must remain explicit review suggestions");
+  const worker = readFileSync(path.join(site, "xlsx-worker.js"), "utf8");
+  assert.match(worker, /importScripts\("\.\/vendor\/xlsx\/xlsx\.full\.min\.js"\)/);
+  assert.match(worker, /MAX_CELLS/);
 });
 test("Pages workflow pins actions and deploys only main after verification", () => {
   const workflow = readFileSync(path.join(root, ".github", "workflows", "pages.yml"), "utf8");

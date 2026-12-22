@@ -6,7 +6,7 @@ GradePlan is a lightweight academic planner for Filipino college students. It tr
 
 Open [`site/index.html`](site/index.html) in a modern browser. No account, server, database, paid service, or install step is needed. The app is usable offline after its static files have loaded.
 
-Smart Import reads screenshots and photos, camera captures, multi-page PDFs, CSV files, and pasted portal tables. PDF text is extracted locally; scanned pages and images use a locally hosted English OCR model. Review and correct every candidate, check possible duplicates, and explicitly add selected subjects. Missing values stay blank; no grade or policy is guessed. The flexible parser recognizes common table headers and row layouts instead of relying on university-specific portal connectors. Files stay in the browser and are not uploaded. Files are limited to 10 at a time, 16 MB per photo, 20 MB per PDF, and 30 PDF pages. Recognition may be inaccurate on blurry, angled, handwritten, or unusual records.
+Smart Import reads screenshots and photos, camera captures, multi-page PDFs, CSV and XLSX workbooks, and pasted portal tables. PDF text and workbook cells are extracted locally; scanned pages and images use a locally hosted English OCR model. XLSX workbooks are processed in a temporary browser worker and limited to 10 MB, 10 sheets, 2,000 rows, and 80 columns per sheet. Review and correct every candidate, check possible duplicates, and explicitly add selected subjects. Missing values stay blank; no grade or policy is guessed. The flexible parser recognizes common table headers and row layouts instead of relying on university-specific portal connectors. Files stay in the browser and are not uploaded. Files are limited to 10 at a time, 16 MB per photo, 20 MB per PDF, and 30 PDF pages. Recognition may be inaccurate on blurry, angled, handwritten, or unusual records.
 
 GradePlan supports configurable grading scales and repeat-subject rules, variable units, excluded subjects, projected grades, incomplete marks, and common transcript marks such as INC, IP, P, F, W, and DRP. Numeric grades and units are used for weighted calculations according to the selected policy. Schools set their own grading scales, repeat rules, academic-standing requirements, and honors criteria; GradePlan does not infer those policies. Confirm important results against your school's handbook and official records.
 
@@ -35,4 +35,4 @@ The Pages workflow runs `npm test` for pull requests and pushes, uploads only `s
 
 ## License and attribution
 
-GradePlan source is licensed under Apache-2.0; see [`LICENSE`](LICENSE). The three Solar outline SVGs are by 480 Design and licensed under CC BY 4.0; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+GradePlan source is licensed under Apache-2.0; see [`LICENSE`](LICENSE). Third-party software and asset notices are in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

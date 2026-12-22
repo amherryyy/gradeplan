@@ -724,7 +724,7 @@ function renderImportReview() {
     const toggleText = document.createElement("span"); toggleText.textContent = "Include"; toggleLabel.append(toggle, toggleText);
     const identity = document.createElement("strong"); identity.className = "import-row-title"; identity.textContent = candidate.code || "Subject " + (index + 1);
     const confidence = document.createElement("span"); confidence.className = "confidence-tag" + (candidate.confidence < 75 ? " needs-check" : "");
-    confidence.textContent = candidate.method === "ocr" ? candidate.confidence < 75 ? "OCR " + candidate.confidence + "% (check)" : "OCR " + candidate.confidence + "%" : candidate.method === "csv" ? "CSV match" : "Text match";
+    confidence.textContent = candidate.method === "ocr" ? candidate.confidence < 75 ? "OCR " + candidate.confidence + "% (check)" : "OCR " + candidate.confidence + "%" : candidate.method === "csv" ? "CSV match" : candidate.method === "xlsx" ? "Excel values" : "Text match";
     heading.append(toggleLabel, identity, confidence); article.append(heading);
     if (candidate.category === "future" || candidate.category === "alternative") {
       const category = document.createElement("p"); category.className = `import-category import-category-${candidate.category}`;

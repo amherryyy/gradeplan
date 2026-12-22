@@ -30,7 +30,7 @@
     <div class="import-dialog-head"><div><h2 id="import-title">Smart Import</h2><p>Read a grade record, check the details, then add the subjects you choose.</p></div><button id="close-import" class="icon-button" type="button" aria-label="Close Smart Import">Close</button></div>
     <p class="import-privacy">PDFs and photos are read on this device. No file or academic record is uploaded. OCR runs only when needed.</p>
     <div class="import-inputs">
-      <label class="import-picker">Choose PDFs, photos, CSV or text<input id="smart-files" type="file" accept=".pdf,.csv,.txt,image/jpeg,image/png,image/webp,image/bmp,application/pdf,text/csv,text/plain" multiple></label>
+      <label class="import-picker">Choose PDFs, photos, Excel, CSV or text<input id="smart-files" type="file" accept=".pdf,.xlsx,.csv,.txt,image/jpeg,image/png,image/webp,image/bmp,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" multiple></label>
       <label class="import-picker import-camera">Use camera<input id="smart-camera" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" capture="environment"></label>
       <label class="import-backup">GradePlan backup<input id="import-file" class="visually-hidden" type="file" accept=".json,application/json"></label>
     </div>
@@ -57,7 +57,7 @@
       </div>
       <div class="import-review-actions"><button id="cancel-import" class="button button-light" type="button">Back</button><button id="confirm-import" class="button button-dark" type="button">Add selected subjects</button></div>
     </section>
-    <p class="import-smallprint">Supported: multiple photos, camera capture, text-based or scanned PDFs (up to 30 pages), CSV and pasted text. GradePlan does not fill in unread grades or academic details.</p>
+    <p class="import-smallprint">Supported: multiple photos, camera capture, text-based or scanned PDFs (up to 30 pages), Excel workbooks, CSV and pasted text. GradePlan does not fill in unread grades or academic details.</p>
   </dialog>
 
   <dialog id="edit-subject-dialog" class="edit-dialog" aria-labelledby="edit-subject-title">
