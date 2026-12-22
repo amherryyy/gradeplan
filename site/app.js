@@ -1022,10 +1022,19 @@ function init() {
   window.addEventListener("online", updateConnectivity);
   window.addEventListener("offline", updateConnectivity);
   updateConnectivity();
-  if ("serviceWorker" in navigator && location.protocol === "https:") {
+  const dockLinks = [...document.querySelectorAll("[data-dock-link]")];
+  const updateDockLocation = () => {
+    const target = location.hash || "#subjects";
+    for (const link of dockLinks) {
+      if (link.getAttribute("href") === target) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  };
+  window.addEventListener("hashchange", updateDockLocation);
+  updateDockLocation();
+  if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   }
 }
 
 if (typeof document !== "undefined") init();
-

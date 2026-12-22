@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "gradeplan-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const SHELL = [
   "./",
   "./index.html",
@@ -13,6 +13,8 @@ const SHELL = [
   "./icons/download.svg",
   "./icons/upload.svg",
   "./icons/gradeplan.svg",
+  "./icons/gradeplan-192.png",
+  "./icons/gradeplan-512.png",
 ];
 
 self.addEventListener("install", event => {
@@ -49,4 +51,3 @@ self.addEventListener("fetch", event => {
     }
   }));
 });
-

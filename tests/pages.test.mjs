@@ -1,4 +1,4 @@
-import test from "node:test";
+﻿import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -31,8 +31,9 @@ test("installable offline shell is scoped to static app assets", () => {
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.display, "standalone");
-  assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan.svg" && icon.purpose.includes("maskable")));
-  for (const asset of ["./sw.js", "./manifest.webmanifest", "./icons/gradeplan.svg"]) {
+  assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan-192.png" && icon.sizes === "192x192" && icon.purpose.includes("maskable")));
+  assert.ok(manifest.icons.some(icon => icon.src === "./icons/gradeplan-512.png" && icon.sizes === "512x512" && icon.purpose.includes("maskable")));
+  for (const asset of ["./sw.js", "./manifest.webmanifest", "./icons/gradeplan.svg", "./icons/gradeplan-192.png", "./icons/gradeplan-512.png"]) {
     assert.ok(existsSync(path.join(site, asset.slice(2))), `Pages artifact contains ${asset}`);
   }
   assert.match(worker, /request\.method !== "GET"/);
@@ -43,6 +44,20 @@ test("installable offline shell is scoped to static app assets", () => {
   assert.match(worker, /cache\.put\(request, response\.clone\(\)\)/);
   assert.match(worker, /cache\.match\(new URL\("\.\/index\.html", scope\)\.pathname\)/,
     "an offline navigation reopens the cached planner shell");
+});
+
+test("mobile planner navigation exposes the main tasks without hover or wide-screen controls", () => {
+  const html = readFileSync(path.join(site, "index.html"), "utf8");
+  const app = readFileSync(path.join(site, "app.js"), "utf8");
+  const css = readFileSync(path.join(site, "app.css"), "utf8");
+  for (const destination of ["#subjects", "#target-title", "#scenario-title", "#chart-title", "#settings"]) {
+    assert.match(html, new RegExp(`href="${destination}"[^>]*data-dock-link`));
+  }
+  assert.match(app, /setAttribute\("aria-current",\s*"location"\)/);
+  assert.match(css, /\.mobile-dock a\s*\{[^}]*min-height:\s*48px/);
+  assert.match(css, /\.top-actions \.button\s*\{[^}]*font-size:\s*0/);
+  assert.match(html, /aria-label="Export JSON backup"/);
+  assert.match(html, /aria-label="Export CSV"/);
 });
 
 test("keyboard focus is visible on transparent Smart Import file pickers", () => {
@@ -99,4 +114,3 @@ test("Pages workflow pins actions and deploys only main after verification", () 
   assert.match(workflow, /npm run prepare:static/);
   assert.match(workflow, /path: site/);
 });
-
