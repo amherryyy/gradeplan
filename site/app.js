@@ -44,7 +44,7 @@ export function validateCourse(course, scale) {
   c.choiceGroup = String(c.choiceGroup || "").trim();
   c.choiceSelected = Boolean(c.choiceSelected);
   c.date = String(c.date || "");
-  if (!c.id || !c.code || !c.name || !c.term || !c.level) throw new Error("Course code, title, term, and year level are required.");
+  if (!c.id || (!c.code && !c.name)) throw new Error("A course code or subject title is required.");
   if (c.id.length > 80 || c.code.length > 32 || c.name.length > 100 || c.term.length > 40 || c.year.length > 20 || c.level.length > 20 || c.repeatGroup.length > 60 || c.choiceGroup.length > 120) throw new Error("A course field exceeds its supported length.");
   const parsedDate = c.date ? new Date(`${c.date}T00:00:00Z`) : null;
   if (c.date && (!/^\d{4}-\d{2}-\d{2}$/.test(c.date) || Number.isNaN(parsedDate.valueOf()) || parsedDate.toISOString().slice(0, 10) !== c.date)) throw new Error("Course dates must use YYYY-MM-DD.");
@@ -138,6 +138,23 @@ export function remainingCoursesForPlan(courses, { repeatPolicy = "latest", year
 
 export function remainingUnitsForPlan(courses, options = {}) {
   return remainingCoursesForPlan(courses, options).reduce((total, course) => total + Number(course.units), 0);
+}
+
+export function academicPlanProgress(courses, options = {}) {
+  const current = weightedAverage(courses, { ...options, status: "completed" });
+  const policy = options.repeatPolicy || "latest", direction = options.direction || "lower";
+  const finalIds = new Set(effectiveAttempts(courses, policy, direction).map(course => course.id));
+  const estimated = effectiveAttempts(courses, policy, direction, true)
+    .filter(course => course.status === "projected" && !finalIds.has(course.id));
+  const planned = remainingCoursesForPlan(courses, options);
+  return {
+    finalUnits: current.units,
+    finalSubjects: current.subjects,
+    estimatedUnits: estimated.reduce((sum, course) => sum + Number(course.units), 0),
+    estimatedSubjects: estimated.length,
+    plannedUnits: planned.reduce((sum, course) => sum + Number(course.units), 0),
+    plannedSubjects: planned.length,
+  };
 }
 
 export function requiredAverageForPlan(courses, target, plannedCourses, options = {}, scale = DEFAULT_SETTINGS.scale) {
@@ -354,10 +371,18 @@ function render() {
   $("#target-value").max = state.settings.scale.max;
   const completed = weightedAverage(state.courses, { ...options(), status: "completed" });
   const projected = weightedAverage(state.courses, { ...options(), status: "projected" });
+  const progress = academicPlanProgress(state.courses, options());
   $("#gwa-current").textContent = fmt(completed.value);
   $("#gwa-current-meta").textContent = `${completed.units} included units · ${completed.subjects} subjects`;
   $("#gwa-projected").textContent = fmt(projected.value);
   $("#gwa-projected-meta").textContent = `${projected.units} completed + projected units`;
+  const progressParts = [];
+  if (progress.finalUnits) progressParts.push(`${progress.finalUnits} units with final grades`);
+  if (progress.estimatedUnits) progressParts.push(`${progress.estimatedUnits} estimated units`);
+  if (progress.plannedUnits) progressParts.push(`${progress.plannedUnits} planned units without grades`);
+  $("#plan-progress").textContent = state.courses.length
+    ? `${progressParts.join(" · ") || "No included units yet"}. ${progress.plannedUnits ? "Target GWA can use planned units by semester or for graduation." : "Add future subjects to see remaining units and target feasibility."}`
+    : "Add or import subjects to see units with final grades, estimates, and planned work.";
   const filters = [["#year-filter", "year", "All school years"], ["#term-filter", "term", "All semesters"], ["#level-filter", "level", "All year levels"]];
   for (const [selector, key, label] of filters) {
     const el = $(selector);
@@ -375,7 +400,8 @@ function render() {
   }
   $("#course-rows").innerHTML = groups.length ? groups.map((group, groupIndex) => {
     const headingId = `semester-heading-${groupIndex + 1}`;
-    const label = `${group.year} · Year Level ${group.level} · ${group.term}`;
+    const termLabel = group.term || "Semester not listed";
+    const label = [group.year || "School Year not listed", group.level ? `Year Level ${group.level}` : "Year level not listed", termLabel].join(" · ");
     const unitTotal = group.courses.reduce((total, course) => total + course.units, 0);
     const rows = group.courses.map(c => {
     const projected = c.status === "projected";
@@ -385,21 +411,21 @@ function render() {
     const specialStatus = special ? `status-special` : `status-${c.status}`;
     return `<article class="subject-row ${c.excluded ? "is-excluded" : ""}" role="listitem">
       <div class="subject-heading">
-        <div><p class="subject-code">${escapeHtml(c.code)}</p><h3 class="subject-title">${escapeHtml(c.name)}</h3></div>
+        <div><p class="subject-code">${escapeHtml(c.code || "Course code not listed")}</p><h3 class="subject-title">${escapeHtml(c.name || "Subject description not listed")}</h3></div>
         <span class="status ${specialStatus}">${escapeHtml(statusText(c))}</span>
       </div>
       <dl class="subject-facts"><div><dt>Units</dt><dd>${c.units}</dd></div></dl>
       ${c.repeatGroup ? `<p class="repeat-group">Repeat group: ${escapeHtml(c.repeatGroup)}</p>` : ""}
       <div class="subject-controls">
-        <label class="grade-edit-label">${gradeLabel}<span class="sr-only"> for ${escapeHtml(c.code)}</span><input data-grade="${escapeHtml(c.id)}" type="number" ${editable ? "" : "disabled"} ${projected || c.status === "completed" ? "required" : ""} min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" value="${c.grade === null || c.grade === undefined ? "" : escapeHtml(c.grade)}" placeholder="${special || c.status === "incomplete" ? "Not counted" : c.status === "planned" || c.status === "alternative" ? "Enter estimate" : "Enter grade"}"></label>
+        <label class="grade-edit-label">${gradeLabel}<span class="sr-only"> for ${escapeHtml(c.code || c.name || "subject")}</span><input data-grade="${escapeHtml(c.id)}" type="number" ${editable ? "" : "disabled"} ${projected || c.status === "completed" ? "required" : ""} min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" value="${c.grade === null || c.grade === undefined ? "" : escapeHtml(c.grade)}" placeholder="${special || c.status === "incomplete" ? "Not counted" : c.status === "planned" || c.status === "alternative" ? "Enter estimate" : "Enter grade"}"></label>
         ${c.choiceGroup ? `<label class="exclude-toggle"><input type="checkbox" data-choice="${escapeHtml(c.id)}" ${c.choiceSelected ? "checked" : ""}><span>Count this NSTP option</span></label>` : ""}
         <label class="exclude-toggle"><input type="checkbox" data-exclude="${escapeHtml(c.id)}" ${c.excluded ? "checked" : ""}><span>Exclude from GWA</span></label>
-        <div class="subject-actions"><button class="text-button" type="button" data-edit="${escapeHtml(c.id)}" aria-label="Edit details for ${escapeHtml(c.code)}">Edit details</button><button class="icon-button delete-course" type="button" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code)}">Remove</button></div>
+        <div class="subject-actions"><button class="text-button" type="button" data-edit="${escapeHtml(c.id)}" aria-label="Edit details for ${escapeHtml(c.code || c.name || "subject")}">Edit details</button><button class="icon-button delete-course" type="button" data-delete="${escapeHtml(c.id)}" aria-label="Remove ${escapeHtml(c.code || c.name || "subject")}">Remove</button></div>
       </div>
     </article>`;
     }).join("");
     return `<section class="semester-group" aria-labelledby="${headingId}">
-      <header class="semester-heading"><div><h3 id="${headingId}">${escapeHtml(group.term)}</h3><p>${group.year ? `${escapeHtml(group.year)} · ` : "School year not shown · "}Year Level ${escapeHtml(group.level)}</p></div><p class="semester-summary">${group.courses.length} subjects · ${unitTotal} units</p></header>
+      <header class="semester-heading"><div><h3 id="${headingId}">${escapeHtml(termLabel)}</h3><p>${group.year ? `${escapeHtml(group.year)} · ` : "School year not listed · "}${group.level ? `Year Level ${escapeHtml(group.level)}` : "Year level not listed"}</p></div><p class="semester-summary">${group.courses.length} subjects · ${unitTotal} units</p></header>
       <div class="subject-list" role="list" aria-label="${escapeHtml(label)} subjects">${rows}</div>
     </section>`;
   }).join("") : `<p class="empty-row">No subjects match these filters. Add a subject or clear the filters.</p>`;
@@ -410,13 +436,18 @@ function renderChart() {
   const byTerm = new Map();
   const included = effectiveAttempts(state.courses, state.settings.repeatPolicy, state.settings.scale.direction);
   for (const c of included) {
-    const key = `${c.year} · ${c.term}`;
+    if (!c.term) continue;
+    const key = `${c.year ? `${c.year} · ` : ""}${c.term}`;
     const bucket = byTerm.get(key) || { weighted: 0, units: 0 };
     bucket.weighted += c.grade * c.units; bucket.units += c.units; byTerm.set(key, bucket);
   }
   const entries = [...byTerm.entries()].map(([label, b]) => ({ label, value: b.weighted / b.units, units: b.units })).sort((a, b) => a.label.localeCompare(b.label)).slice(-8);
   const chart = $("#performance-chart");
-  if (!entries.length) { chart.innerHTML = `<p class="chart-empty">Complete an included course to see term performance.</p>`; return; }
+  if (!entries.length) {
+    const hasGrades = included.some(course => course.grade !== null && course.grade !== undefined);
+    chart.innerHTML = `<p class="chart-empty">${hasGrades ? "Add semester details to compare GWA by term." : "Complete an included course to see term performance."}</p>`;
+    return;
+  }
   const min = state.settings.scale.min, max = state.settings.scale.max;
   chart.innerHTML = `<div class="chart-grid" role="list" aria-label="Completed GWA by term">${entries.map((e, i) => {
     const ratio = state.settings.scale.direction === "lower" ? (max - e.value) / (max - min) : (e.value - min) / (max - min);
@@ -441,7 +472,7 @@ function periodCourses() {
   }
   return [...groups.values()].sort((a, b) => a.year.localeCompare(b.year) || a.level.localeCompare(b.level) || a.term.localeCompare(b.term));
 }
-function periodLabel(period) { return `${period.term} · Year ${period.level}${period.year ? ` · ${period.year}` : ""}`; }
+function periodLabel(period) { return [period.term || "Semester not listed", period.level ? `Year ${period.level}` : "", period.year].filter(Boolean).join(" · "); }
 function periodFromKey(key) { return periodCourses().find(period => period.key === key); }
 function planCoursesForPeriod(period) { return period ? remainingCoursesForPlan(period.courses, options()) : []; }
 function targetScope() {
@@ -457,10 +488,11 @@ function targetScope() {
 }
 function renderTarget() {
   const mode = $("#target-mode").value, periodSelect = $("#target-period");
-  const periods = periodCourses().filter(period => mode === "semester"
+  const periods = periodCourses().filter(period => period.term && (mode === "semester"
     ? period.courses.some(course => ["completed", "projected"].includes(course.status)) || planCoursesForPeriod(period).length
-    : mode === "future-semester" ? planCoursesForPeriod(period).length : false);
-  periodSelect.hidden = !["semester", "future-semester"].includes(mode);
+    : mode === "future-semester" ? planCoursesForPeriod(period).length : false));
+  const periodMode = ["semester", "future-semester"].includes(mode);
+  periodSelect.hidden = !periodMode || !periods.length;
   $("#target-period-field").hidden = periodSelect.hidden;
   periodSelect.setAttribute("aria-label", mode === "semester" ? "Semester for semester GWA target" : "Future semester for GWA target");
   const previous = periodSelect.value;
@@ -469,7 +501,7 @@ function renderTarget() {
   else if (periods.length) periodSelect.value = periods.at(-1).key;
   const custom = mode === "custom";
   $("#custom-units-field").hidden = !custom;
-  $("#target-period-note").textContent = mode === "graduation" ? "Uses all included completed and estimated grades, plus the remaining curriculum." : custom ? "Enter only the units you still expect to complete." : "Remaining units come from ungraded subjects in this semester. Select any NSTP option you will take.";
+  $("#target-period-note").textContent = mode === "graduation" ? "Uses all included completed and estimated grades, plus the remaining curriculum. This is a cumulative estimate, not an honors rule." : custom ? "Enter only the units you still expect to complete." : !periods.length ? mode === "future-semester" ? "No future subjects with a semester are listed. Add a semester or enter custom remaining units." : "No semester is listed in your records. Add one when known, or choose Graduation GWA for a cumulative target." : "Remaining units come from ungraded subjects in this semester. Select any NSTP option you will take.";
   const scope = targetScope(), units = scope.planned.reduce((total, course) => total + Number(course.units), 0);
   $("#remaining-units").value = units ? String(units) : "";
   $("#remaining-units").placeholder = custom ? "Enter units" : "No planned units";
@@ -494,7 +526,7 @@ function scenarioCourses() {
 }
 function renderScenario() {
   const select = $("#scenario-period");
-  const periods = periodCourses().filter(period => period.courses.some(course => course.status === "projected" || ["planned", "alternative"].includes(course.status)));
+  const periods = periodCourses().filter(period => period.term && period.courses.some(course => course.status === "projected" || ["planned", "alternative"].includes(course.status)));
   const previous = scenario.period || select.value;
   select.innerHTML = periods.map(period => `<option value='${escapeHtml(period.key)}'>${escapeHtml(periodLabel(period))}</option>`).join("");
   scenario.period = periods.some(period => period.key === previous) ? previous : periods.at(-1)?.key || "";
@@ -502,8 +534,8 @@ function renderScenario() {
   const { candidates } = scenarioCourses(), rows = $("#scenario-subjects");
   rows.innerHTML = candidates.length ? candidates.map(course => {
     const initial = scenario.grades.has(course.id) ? scenario.grades.get(course.id) : course.status === "projected" ? course.grade : "";
-    return `<label class="scenario-subject"><span><strong>${escapeHtml(course.code)}</strong><small>${escapeHtml(course.name)} · ${course.units} units</small></span><input data-scenario-grade="${escapeHtml(course.id)}" aria-label="Possible grade for ${escapeHtml(course.code)}" type="number" min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" placeholder="Possible grade" value="${initial === "" ? "" : escapeHtml(initial)}"></label>`;
-  }).join("") : `<p class="empty-row">Add or import projected or planned subjects to simulate grades.</p>`;
+    return `<label class="scenario-subject"><span><strong>${escapeHtml(course.code || course.name || "Subject")}</strong><small>${escapeHtml(course.name || "Subject description not listed")} · ${course.units} units</small></span><input data-scenario-grade="${escapeHtml(course.id)}" aria-label="Possible grade for ${escapeHtml(course.code || course.name || "subject")}" type="number" min="${state.settings.scale.min}" max="${state.settings.scale.max}" step="${state.settings.scale.step}" placeholder="Possible grade" value="${initial === "" ? "" : escapeHtml(initial)}"></label>`;
+  }).join("") : `<p class="empty-row">${state.courses.some(course => ["planned", "alternative", "projected"].includes(course.status) && !course.term) ? "Add a semester to a planned subject to simulate it by term." : "Add or import projected or planned subjects to simulate grades."}</p>`;
   updateScenarioResults();
 }
 function updateScenarioResults() {
@@ -670,7 +702,8 @@ function reviewStatusField(value) {
 }
 function missingImportFields(candidate) {
   const missing = [];
-  for (const [key, label] of [["code", "course code"], ["name", "subject"], ["units", "units"], ["term", "semester"], ["level", "year level"]]) if (!String(candidate[key] ?? "").trim()) missing.push(label);
+  if (!String(candidate.code ?? "").trim() && !String(candidate.name ?? "").trim()) missing.push("course code or subject title");
+  if (!String(candidate.units ?? "").trim()) missing.push("units");
   if (!candidate.status) missing.push("status");
   if (["completed", "projected"].includes(candidate.status) && (candidate.grade === "" || candidate.grade === null || candidate.grade === undefined)) missing.push("grade");
   return missing;
@@ -678,8 +711,12 @@ function missingImportFields(candidate) {
 function refreshImportNote(article, candidate) {
   const note = article?.querySelector(".review-missing"); if (!note) return;
   const missing = missingImportFields(candidate);
+  const blank = [["code", "course code"], ["name", "subject title"], ["year", "School Year"], ["term", "semester"], ["level", "year level"]]
+    .filter(([key]) => !String(candidate[key] ?? "").trim()).map(([, label]) => label);
   note.classList.toggle("has-missing", missing.length > 0);
-  note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record.";
+  note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "."
+    : blank.length ? "Still blank: " + blank.join(", ") + ". Leave details not shown in your record blank."
+      : "Check the values against your record.";
 }
 function clearImportSourcePreviews() {
   for (const source of importSourceUrls) URL.revokeObjectURL(source.url);
@@ -741,8 +778,7 @@ function renderImportReview() {
     const grid = document.createElement("div"); grid.className = "review-grid";
     grid.append(reviewInput("Course code", "code", candidate.code, "text", candidate.fieldConfidence?.code, index, candidate.fieldAlternatives?.code), reviewInput("Subject", "name", candidate.name, "text", candidate.fieldConfidence?.name, index), reviewInput("Units", "units", candidate.units, "number", candidate.fieldConfidence?.units, index, candidate.fieldAlternatives?.units), reviewInput("School Year", "year", candidate.year), reviewInput("Semester", "term", candidate.term), reviewInput("Year Level", "level", candidate.level), reviewStatusField(candidate.status), reviewInput(candidate.status === "projected" ? "Estimated Grade" : "Final Grade", "grade", candidate.grade ?? "", "number", candidate.fieldConfidence?.grade, index), reviewInput("Repeat group", "repeatGroup", candidate.repeatGroup || ""));
     article.append(grid);
-    const missing = missingImportFields(candidate); const note = document.createElement("p"); note.className = "review-missing" + (missing.length ? " has-missing" : "");
-    note.textContent = missing.length ? "Needs details: " + missing.join(", ") + "." : "Check the values against your record."; article.append(note);
+    const note = document.createElement("p"); note.className = "review-missing"; article.append(note); refreshImportNote(article, candidate);
     const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button import-remove"; remove.textContent = "Remove this row"; remove.dataset.reviewRemove = String(index); article.append(remove);
     container.append(article);
   });

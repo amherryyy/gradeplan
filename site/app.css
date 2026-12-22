@@ -21,7 +21,6 @@ a { color:inherit; }
 .action-icon { width:16px; height:16px; flex:none; }
 main { width:100%; max-width:1250px; margin:0 auto; padding:0 34px; }
 .intro { min-height:122px; padding:25px 0 20px; display:flex; justify-content:space-between; align-items:flex-end; gap:20px; border-bottom:1px solid var(--line); }
-.context-line { margin:0 0 6px; color:var(--muted); font-size:12px; }
 h1,h2,h3,p { margin-top:0; }
 h1 { margin-bottom:0; font-size:36px; font-weight:650; letter-spacing:-.045em; line-height:1.1; }
 .intro-actions { display:grid; grid-template-columns:1fr auto; align-items:center; gap:9px 18px; }
@@ -34,6 +33,7 @@ h1 { margin-bottom:0; font-size:36px; font-weight:650; letter-spacing:-.045em; l
 .summary-label { margin:0; color:var(--muted); font:600 12px/1.35 var(--sans); }
 .summary-number { margin:4px 0 0; font-size:37px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums; }
 .summary-meta { margin:5px 0 0; color:var(--muted); font-size:10px; }
+.plan-progress { margin:0; padding:10px 0 2px; border-bottom:1px solid var(--line); color:var(--muted); font-size:11px; line-height:1.45; font-variant-numeric:tabular-nums; }
 .add-subject-shortcut { min-height:34px; padding:6px 10px; }
 .notice { margin:12px 0 0; padding:10px 12px; border-left:3px solid #31644e; background:#e3ede7; font-size:12px; }
 .notice.error { border-color:#9b392a; background:#f4e4df; color:#70291f; }
